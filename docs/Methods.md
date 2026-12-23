@@ -6,7 +6,7 @@ VaxScope is a leakage-guarded computational framework for cross-cohort vaccine a
 For each participant $i$ and time point $t \in \{\text{D0}, \text{D7}\}$, finitely measured genes $g \in \{1, \dots, G\}$ are transformed strictly within sample into fractional percentile ranks $r_{i,g}^{(t)} \in (0, 1]$, yielding paired transcriptional changes $\Delta r_{i,g} = r_{i,g}^{(\text{D7})} - r_{i,g}^{(\text{D0})}$. Each Blood Transcription Module (BTM) passing $\ge 60\%$ gene coverage is scored as the mean $\Delta r_{i,g}$ across measured member genes. Within-sample ranks are invariant to strictly increasing transformations of all genes in that sample. Gene-specific platform effects can remain.
 
 ## 2. Grouped Leakage Guard (`study`, `assay_platform`, `vaccine_platform`, `virus`)
-All evaluations enforce participant- and study-level isolation. When holding out any domain (study, assay platform, vaccine route, or virus), every study overlapping the held-out domain is automatically purged from training. Median imputation, $z$-score standardization, and univariate $F$-statistic Top-$k$ module selection ($k = 10$) are fit strictly inside each outer training fold.
+Grouped evaluations enforce participant- and study-level isolation. RNA within-study cross-validation holds out participants in one study. When holding out any domain (study, assay platform, vaccine route, or virus), every study overlapping the held-out domain is automatically purged from training. Median imputation, $z$-score standardization, and univariate $F$-statistic Top-$k$ module selection ($k = 10$) are fit strictly inside each outer training fold.
 
 ## 3. Decoupled Dual-View Engine & Baseline Anchoring (`vaxscope fast`)
 With fixed model settings, `vaxscope fast` fits two decoupled views inside each training fold:
@@ -30,3 +30,7 @@ The manuscript also investigates long-term outcomes across six vaccine cohorts a
 ## 7. Optional molecular analysis
 
 See [Omics](Omics.md) for paired contrasts, BH adjustment, directional enrichment, gene ranking, clustering, bigWig profiles, genome tracks and local .hic matrices. These analyses are separate from predictive model fitting.
+
+## 8. RNA-only regression
+
+`vaxscope rna` models a continuous target using only gene or module features. Each training fold defines imputation, constant-column removal, scaling and univariate ranking. The fixed predictor averages ridge regression and ExtraTrees. See the README for inputs and comparison models.

@@ -178,6 +178,15 @@ The joint table ranks gene-level evidence across experiments. Concordance alone 
 
 Prepare per-participant gene expression matrices with an `id` column. For a single visit, run `score` with `--followup` and `--modules`; for paired changes, also pass `--baseline`. Join scores to the measured outcome by participant ID. Use a unique ID per participant, one endpoint per file, and `study,endpoint,predict_day,outcome_day,target` columns. Transform antibody titres to the desired scale before fitting, such as log₂ HAI. Genes supplied directly must use a `gene__` prefix. Rank-based module columns use `module__`.
 
+Run a complete example with synthetic expression and antibody titre data.
+
+```bash
+python examples/rna_demo.py --out toy_rna
+vaxscope rna toy_rna/training.csv --out toy_held_out
+```
+
+With your own input files
+
 ```bash
 vaxscope score --followup day7.csv --modules membership.csv --out day7_scores
 vaxscope rna joined.csv --out held_studies

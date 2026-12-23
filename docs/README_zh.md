@@ -4,11 +4,18 @@
 
 VaxScope 是一款用于疫苗抗体应答研究的 Python 命令行工具，可用 bulk RNA 表达或血液转录模块预测后续抗体滴度。软件会轮流留出整项研究或指定分组，并输出每组的预测误差和逐人预测记录。使用者需要提供已知结局。软件不含临床预训练模型。
 
-![VaxScope 命令、输入和输出速查图](VaxScope_Flowchart.svg)
-
 ## 用 bulk RNA 预测抗体滴度
 
 输入为一人一行，每次分析只包含一种终点。保留 `id,study,endpoint,predict_day,outcome_day,target` 与 `module__` 或 `gene__` 特征列。滴度可先按方案转为 log₂。直接输入表达时需要统一特征与单位。对单时间点表达评分时只给 `--followup`，成对分析时再给 `--baseline`。用参与者 ID 将分数与滴度表合并。
+
+这两条命令可直接运行合成表达与滴度的完整示例。
+
+```bash
+python examples/rna_demo.py --out toy_rna
+vaxscope rna toy_rna/training.csv --out toy_held_out
+```
+
+使用自己的文件时可运行以下命令。
 
 ```bash
 vaxscope score --followup day7.csv --modules membership.csv --out day7_scores
