@@ -40,7 +40,9 @@ def example():
 
 def main():
     parser = argparse.ArgumentParser(description="VaxScope research benchmarks")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
     subs = parser.add_subparsers(dest="cmd", required=True)
     for name in ("demo", "benchmark", "fast", "score", "evidence"):
         p = subs.add_parser(name)
@@ -58,7 +60,9 @@ def main():
                 p.add_argument("--linear-only", action="store_true")
                 p.add_argument("--anchor", default=None)
             else:
-                p.add_argument("--learners", default="logit,lda" if name == "demo" else "all")
+                p.add_argument(
+                    "--learners", default="logit,lda" if name == "demo" else "all"
+                )
             p.add_argument("--k", type=int, default=10)
             p.add_argument("--seed", type=int, default=42)
         else:
@@ -69,6 +73,9 @@ def main():
                 p.add_argument("--min-coverage", type=float, default=0.6)
             else:
                 p.add_argument("--evidence", required=True)
+    from . import omics
+
+    omics.register(subs)
     a = parser.parse_args()
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         parser.error("Choose a new or empty output directory")
@@ -80,6 +87,9 @@ def main():
         )
 
     try:
+        if a.cmd == "omics":
+            omics.run(a)
+            return
         if a.cmd in ("demo", "benchmark", "fast"):
             d = example() if a.cmd == "demo" else read(a.csv)
             if a.cmd == "demo":
@@ -88,6 +98,7 @@ def main():
                 print("SYNTHETIC DATA — software test only")
             if a.cmd == "fast":
                 from .fast import evaluate
+
                 print(
                     evaluate(
                         d,
@@ -121,7 +132,9 @@ def main():
             enrich(read(a.modules), read(a.evidence)).to_csv(
                 a.out / "enrichment.csv", index=False
             )
-    except (ValueError, KeyError, OSError) as e:
+    except ImportError as e:
+        parser.error(f"Install vaxscope[omics] for optional dependencies: {e}")
+    except (ValueError, KeyError, OSError, RuntimeError) as e:
         parser.error(str(e))
 
 

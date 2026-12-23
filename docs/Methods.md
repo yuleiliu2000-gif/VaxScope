@@ -1,6 +1,6 @@
-# VaxScope v0.2.0 — Methods & Architecture Summary
+# VaxScope v0.3.0 — Methods & Architecture Summary
 
-VaxScope is a leakage-guarded computational framework for cross-cohort vaccine antibody prediction, long-term durability modeling, and orthogonal multi-omics validation.
+VaxScope is a leakage-guarded computational framework for cross-cohort vaccine antibody prediction, long-term durability modeling, and exploratory multi-omics analysis.
 
 ## 1. Within-Sample BTM Rank-Delta Encoding (`vaxscope score`)
 For each participant $i$ and time point $t \in \{\text{D0}, \text{D7}\}$, finitely measured genes $g \in \{1, \dots, G\}$ are transformed strictly within sample into fractional percentile ranks $r_{i,g}^{(t)} \in (0, 1]$, yielding paired transcriptional changes $\Delta r_{i,g} = r_{i,g}^{(\text{D7})} - r_{i,g}^{(\text{D0})}$. Each Blood Transcription Module (BTM) passing $\ge 60\%$ gene coverage is scored as the mean $\Delta r_{i,g}$ across measured member genes. Within-sample ranks are invariant to strictly increasing transformations of all genes in that sample. Gene-specific platform effects can remain.
@@ -26,3 +26,7 @@ For each modality and contrast, the universe consists of the unique tested genes
 ## 6. Scope of the study analyses
 
 The manuscript also investigates long-term outcomes across six vaccine cohorts and in a separate one-year MMR cohort. Its cohort harmonization, repeated cross-validation, permutation analyses and external software comparisons require study-specific processing outside the CLI. Use a single consistent endpoint, prediction day and outcome day per CLI run.
+
+## 7. Optional molecular analysis
+
+See [Omics](Omics.md) for paired contrasts, BH adjustment, directional enrichment, gene ranking, clustering, bigWig profiles, genome tracks and local .hic matrices. These analyses are separate from predictive model fitting.

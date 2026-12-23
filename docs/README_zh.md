@@ -1,4 +1,4 @@
-# VaxScope 0.2.0 中文使用指南
+# VaxScope 0.3.0 中文使用指南
 
 [英文首页](../README.md) · [下载 ZIP](https://github.com/yuleiliu2000-gif/VaxScope/archive/refs/heads/main.zip) · [算法说明](Methods.md) · [引用信息](../CITATION.cff)
 
@@ -32,9 +32,33 @@ python -m pip install .
 vaxscope --version
 ```
 
-显示 `vaxscope 0.2.0` 即安装成功。pip 会安装 NumPy、pandas、SciPy、scikit-learn 和 threadpoolctl。首次安装通常需要联网。运行示例无需服务器、GPU 或真实样本。
+显示 `vaxscope 0.3.0` 即安装成功。pip 会安装 NumPy、pandas、SciPy、scikit-learn 和 threadpoolctl。首次安装通常需要联网。运行示例无需服务器、GPU 或真实样本。
 
 以下命令按顺序在项目根目录执行。**每次运行都要选择新的或空的输出目录**。如需重跑，请同步更改后续命令所引用的文件路径。示例合成数据仅供测试，模块编号无生物学含义。
+
+## 可选多组学分析和绘图
+
+安装基础包即可生成配对差异、富集及联合分析表。绘图、bigWig 和本地 .hic 文件需要附加依赖。以下示例使用合成数据，建议在 macOS 或 Linux 上用 Python 3.12 运行。生成示例 .hic 时还需 PyArrow。
+
+```bash
+python -m pip install ".[omics]" "pyarrow>=19,<23"
+python examples/omics_demo.py --out toy --genome
+vaxscope omics --paired toy/pairs.csv --sets toy/sets.csv --analyses differential,enrichment,joint --plots volcano,dot,scatter,cluster --formats pdf,png --out molecular
+vaxscope omics --analyses browser,profile,hic --track ATAC=toy/ATAC.bw --track ChIP=toy/ChIP.bw --sites toy/sites.csv --assembly mock --region chrDemo:0-40000 --hic toy/demo.hic --resolution 1000 --plots all --formats svg,pdf --out locus
+```
+
+用 `--analyses` 选任务，用 `--plots` 独立选图。默认只生成表格和参数记录。仅做差异分析时运行 `vaxscope omics --paired toy/pairs.csv --analyses differential --out effects_only`。基础安装生成示例时请省略 `--genome`。
+
+| 分析 | 图形 | 输入及结果 |
+|---|---|---|
+| differential | volcano 火山图 | `--paired` 输入 gene,layer,donor,before,after 或 `--effects` 输入 gene,layer,effect,p，输出 effects.csv |
+| enrichment | dot 富集点图 | `--sets` 输入 module,gene。按层内受测基因作为背景，对上调、下调分别检验，输出 enrichment.csv |
+| joint | scatter 联合散点、cluster 聚类热图 | 按基因名取所有层的交集，输出 joint.csv、correlations.csv、cluster.csv |
+| browser | browser 浏览器轨道 | 每个 `--track` 给出名称和 bigWig 文件，输出 browser.csv |
+| profile | profile 开放性曲线和热图 | `--sites` 输入 gene,chrom,tss,strand。负链反向，输出 profiles.csv 和 profile_mean.csv |
+| hic | hic 接触热图 | `--hic` 输入本地文件。区间两端按分辨率对齐，默认原始计数，可用 `--normalization KR` 读取文件内已有的归一化数据 |
+
+基因组坐标采用从 0 开始、左闭右开区间。请确保基因注释、bigWig 和 Hi-C 来自相同参考基因组。配对输入须预先完成标准化，不能直接把原始计数当作连续信号。多组学候选排序是探索性结果。细胞系参考轨道不能证明接种后发生了染色质调控。详细方法见 [Omics.md](Omics.md)。
 
 ## 二、用两条命令完成分类评估
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vaxscope"
-version = "0.2.0"
-description = "Leakage-guarded, sub-second cross-cohort vaccine antibody prediction, durability modeling and multi-omics validation"
+version = "0.3.0"
+description = "Cross-cohort vaccine antibody prediction, durability modeling and multi-omics validation"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -37,6 +37,9 @@ dependencies = [
   "scikit-learn>=1.4,<1.8",
   "threadpoolctl>=3"
 ]
+
+[project.optional-dependencies]
+omics = ["matplotlib>=3.7,<4", "pyBigWig>=0.3.22", "hictkpy>=1.2,<2"]
 
 [project.urls]
 Homepage = "https://github.com/yuleiliu2000-gif/VaxScope"

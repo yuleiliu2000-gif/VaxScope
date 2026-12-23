@@ -17,3 +17,9 @@ data/
 *.fastq*
 *.bam
 *.xlsx
+*.bw
+*.bigWig
+*.hic
+*.cool
+*.mcool
+*.bed

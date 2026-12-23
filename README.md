@@ -4,7 +4,7 @@
 
 VaxScope is a Python command-line tool for evaluating antibody response predictions across independent studies. Compare a clinical baseline with a model that adds blood transcription modules (BTMs), inspect predictions for each held-out study, and check whether a module overlaps an independent set of genes.
 
-**Version 0.2.0** requires Python 3.10 or newer. The examples below generate all inputs locally. No patient data, pretrained model, GPU or server account is needed. This software evaluates labeled research cohorts and does not provide individual clinical advice.
+**Version 0.3.0** requires Python 3.10 or newer. The examples below generate all inputs locally. No patient data, pretrained model, GPU or server account is needed. This software evaluates labeled research cohorts and does not provide individual clinical advice.
 
 ## Download and install
 
@@ -32,7 +32,7 @@ python -m pip install .
 vaxscope --version
 ```
 
-Expect `vaxscope 0.2.0`. Pip installs NumPy, pandas, SciPy, scikit-learn and threadpoolctl. See [pyproject.toml](pyproject.toml) for version ranges. If activation is unavailable, use the virtual environment’s Python directly, for example `.\.venv\Scripts\python.exe -m pip install .` and `.\.venv\Scripts\python.exe -m vaxscope.cli --help` on Windows.
+Expect `vaxscope 0.3.0`. Pip installs NumPy, pandas, SciPy, scikit-learn and threadpoolctl. See [pyproject.toml](pyproject.toml) for version ranges. If activation is unavailable, use the virtual environment’s Python directly, for example `.\.venv\Scripts\python.exe -m pip install .` and `.\.venv\Scripts\python.exe -m vaxscope.cli --help` on Windows.
 
 ## First run
 
@@ -139,6 +139,41 @@ Both evaluators validate splits. Use at least two groups on the selected axis. E
 | `timing_and_modules.csv` | Per-fold timings and selected modules for `fast`. |
 | `choices.csv`, `module_selection.csv`, `module_frequency.csv`, `warnings.csv` | Nested selections, module stability and fitting warnings for `benchmark` and `demo`. |
 
+## Optional multi-omics analyses and plots
+
+Version 0.3 adds `vaxscope omics`. Choose the analyses independently of the figures. Omitting `--plots` produces tables and a run manifest only. See the [file formats and statistics](docs/Omics.md) and [Chinese guide](docs/README_zh.md). The examples use **synthetic data** and write to new directories.
+
+### Paired contrasts, enrichment and joint analysis
+
+The base install handles numerical molecular tables. Install the extras below for plots and genome files. The genome **example generator** also uses PyArrow. Python 3.12 on Linux or macOS is recommended for these optional tools.
+
+```bash
+python -m pip install ".[omics]" "pyarrow>=19,<23"
+python examples/omics_demo.py --out toy --genome
+vaxscope omics --paired toy/pairs.csv --sets toy/sets.csv --analyses differential,enrichment,joint --plots volcano,dot,scatter,cluster --formats pdf,png --out molecular
+```
+
+To run a single task without images, use `vaxscope omics --paired toy/pairs.csv --analyses differential --out effects_only`. Alternatively, pass a previously prepared table with `--effects effects_only/effects.csv`. For a base-only example, omit `--genome` in the generator and omit `--plots` in the analysis.
+
+### Browser tracks, accessibility profiles and Hi-C
+
+```bash
+vaxscope omics --analyses browser,profile,hic --track ATAC=toy/ATAC.bw --track ChIP=toy/ChIP.bw --sites toy/sites.csv --assembly mock --region chrDemo:0-40000 --hic toy/demo.hic --resolution 1000 --plots all --formats svg,pdf --out locus
+```
+
+Use `--analyses hic --plots hic` with just the assembly, region, Hi-C file, resolution and output for a contact map. For TSS plots alone, give `--analyses profile --plots profile`, a track, sites, assembly and output. Browser and Hi-C intervals are **zero-based and half-open**. Supply tracks on the same genome build. Read the source experiment's signal units before comparing tracks.
+
+| Analysis | Selectable panels | Outputs |
+|---|---|---|
+| `differential` | `volcano` per layer | `effects.csv` with global BH q |
+| `enrichment` | `dot` | `enrichment.csv` with tested background and genes |
+| `joint` | `scatter` per pair, `cluster` | `joint.csv`, `correlations.csv`, `cluster.csv` |
+| `browser` | `browser` | `browser.csv`, optional `markers.csv` |
+| `profile` | `profile` | strand-oriented `profiles.csv` and `profile_mean.csv` |
+| `hic` | `hic` | `contacts.csv` with genomic bin starts |
+
+The joint table ranks gene-level evidence across experiments. Concordance alone cannot establish regulation, replication or clinical utility. The optional genomic panels are descriptive. Raw contact counts depend strongly on genomic distance.
+
 ## Research context
 
 ![VaxScope analysis design and study results](docs/VaxScope.svg)
@@ -157,7 +192,7 @@ The diagram summarizes the manuscript analysis. The influenza study used 246 par
 | `gbm` | 1.5714 | 5.48 s | 0.2151 | 0.7135 | 5.98 s |
 | `LightGBM` | 1.5765 | 4.60 s | 0.2165 | 0.7101 | 5.06 s |
 | `XGBoost` | 1.5812 | 20.24 s | 0.2231 | 0.7187 | 11.42 s |
-| `PLS (mixOmics)` | 1.7999 | 0.94 s | 0.2555 | — | 1.76 s |
+| `PLS (scikit-learn)` | 1.7999 | 0.94 s | 0.2555 | — | 1.76 s |
 
 The AutoML-7 row represents a SIMON-style comparison. The R and external ML tools in this table are separate analyses.
 
