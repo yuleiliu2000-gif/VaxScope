@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vaxscope"
+version = "0.2.0"
+description = "Leakage-guarded, sub-second cross-cohort vaccine antibody prediction, durability modeling and multi-omics validation"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Yulei Liu", email = "liuyulei2022@sinh.ac.cn" }
+]
+keywords = [
+  "systems-vaccinology",
+  "immunology",
+  "transcriptomics",
+  "vaccine-response",
+  "multi-omics",
+  "benchmarking"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Bio-Informatics"
+]
+dependencies = [
+  "numpy>=1.24,<3",
+  "pandas>=2.0,<3",
+  "scipy>=1.10,<2",
+  "scikit-learn>=1.4,<1.8",
+  "threadpoolctl>=3"
+]
+
+[project.urls]
+Homepage = "https://github.com/yuleiliu2000-gif/VaxScope"
+Repository = "https://github.com/yuleiliu2000-gif/VaxScope"
+Issues = "https://github.com/yuleiliu2000-gif/VaxScope/issues"
+
+[project.scripts]
+vaxscope = "vaxscope.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

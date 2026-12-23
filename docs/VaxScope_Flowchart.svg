@@ -1,0 +1,236 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="780" viewBox="0 0 1280 780">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1,1.5 L8.8,5 L1,8.5 z" fill="#3a5163"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1,1.5 L8.8,5 L1,8.5 z" fill="#007b71"/>
+    </marker>
+    <style>
+      text { font-family: 'PingFang SC', 'Hiragino Sans GB', Arial, Helvetica, sans-serif; fill: #162a3a; }
+      .h-title { font-size: 20px; font-weight: 700; fill: #102536; }
+      .h-sub { font-size: 11.8px; fill: #4a6274; }
+      .sec-num { font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .sec-title { font-size: 13.5px; font-weight: 700; fill: #102536; }
+      .box-title { font-size: 12px; font-weight: 700; fill: #12293b; }
+      .box-sub { font-size: 10.2px; fill: #354d5f; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 9.6px; fill: #0d5c55; font-weight: 600; }
+      .badge { font-size: 9.8px; font-weight: 700; }
+      .metric { font-size: 11px; font-weight: 700; fill: #005d55; }
+      .foot { font-size: 10.2px; fill: #50687a; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="780" fill="#ffffff"/>
+
+  <!-- Header -->
+  <rect x="24" y="18" width="1232" height="56" rx="8" fill="#f3f8f9" stroke="#c8dce0" stroke-width="1"/>
+  <rect x="24" y="18" width="6" height="56" rx="3" fill="#007b71"/>
+  <text x="44" y="42" class="h-title">VaxScope 0.2.0 (V9) 算法架构与验证流程图</text>
+  <text x="44" y="62" class="h-sub">短期血液转录组秩差评分 · 严格防泄露分组留出 · 双视图融合与基线锚定倍增回归 · 跨平台 / 外部 RNA-seq 泛化与多组学解释</text>
+  <rect x="1058" y="30" width="182" height="30" rx="15" fill="#e0f2ef" stroke="#007b71" stroke-width="1"/>
+  <text x="1149" y="49" text-anchor="middle" class="mono">vaxscope fast / benchmark</text>
+
+  <!-- ==================== STAGE 1 ==================== -->
+  <rect x="24" y="90" width="256" height="606" rx="8" fill="#fafcfd" stroke="#d0dfe6" stroke-width="1.2"/>
+  <rect x="36" y="102" width="22" height="22" rx="11" fill="#32699c"/>
+  <text x="47" y="117" text-anchor="middle" class="sec-num">1</text>
+  <text x="66" y="118" class="sec-title">数据输入与无泄露特征构建</text>
+
+  <!-- Input 1a: Clinical -->
+  <rect x="38" y="138" width="228" height="92" rx="6" fill="#edf4fa" stroke="#7aa3c7" stroke-width="1.2"/>
+  <text x="50" y="158" class="box-title">临床基线视图 (Clinical)</text>
+  <text x="50" y="177" class="box-sub">• 年龄、性别编码</text>
+  <text x="50" y="194" class="box-sub">• 同株接种前基线滴度 (D0 HAI / IgG)</text>
+  <text x="50" y="214" class="mono">clinical__age / female / base</text>
+
+  <!-- Input 1b: Transcriptome -->
+  <rect x="38" y="246" width="228" height="180" rx="6" fill="#e9f6f4" stroke="#53a89f" stroke-width="1.2"/>
+  <text x="50" y="266" class="box-title">短期转录组变化 (D7 − D0)</text>
+  <text x="50" y="285" class="box-sub">微阵列芯片 (PBMC) 或 Bulk RNA-seq</text>
+  <rect x="48" y="297" width="208" height="44" rx="4" fill="#ffffff" stroke="#a6d5cf" stroke-width="1"/>
+  <text x="152" y="315" text-anchor="middle" class="box-title" style="font-size:11px">样本内基因百分位秩差</text>
+  <text x="152" y="332" text-anchor="middle" class="mono">Δr_g = Rank(D7) − Rank(D0)</text>
+  <line x1="152" y1="341" x2="152" y2="359" stroke="#007b71" stroke-width="1.3" marker-end="url(#arr-teal)"/>
+  <rect x="48" y="362" width="208" height="50" rx="4" fill="#ffffff" stroke="#a6d5cf" stroke-width="1"/>
+  <text x="152" y="381" text-anchor="middle" class="box-title" style="font-size:11px">BTM 模块均值评分 (vaxscope score)</text>
+  <text x="152" y="400" text-anchor="middle" class="box-sub">基因覆盖率 ≥ 60% (341/346 模块达标)</text>
+
+  <!-- Input 1c: Measured Outcomes -->
+  <rect x="38" y="442" width="228" height="118" rx="6" fill="#fdf4ec" stroke="#d99a6c" stroke-width="1.2"/>
+  <text x="50" y="462" class="box-title">实测抗体终点 (~D28)</text>
+  <text x="50" y="482" class="box-sub">• 回归：中期实测 log₂ 滴度 (MAE)</text>
+  <text x="50" y="500" class="box-sub">• 分类：同株 ≥ 4 倍升高 (Brier / AUC)</text>
+  <text x="50" y="518" class="box-sub">• 逐抗原独立拟合：H1 / H3 / B</text>
+  <text x="50" y="542" class="badge" fill="#a84915">✗ 禁用 RNA 代理标签与全局批次校正</text>
+
+  <!-- Guardrails -->
+  <rect x="38" y="576" width="228" height="106" rx="6" fill="#f3f5f7" stroke="#b9c6d0" stroke-width="1"/>
+  <text x="50" y="596" class="box-title">队列质控与防泄露红线</text>
+  <text x="50" y="615" class="box-sub">• 主队列：9 研究 · 246 人 · 738 人株</text>
+  <text x="50" y="633" class="box-sub">• 重复/重叠人群归入同一留出组</text>
+  <text x="50" y="651" class="box-sub">• 外部 RNA-seq：GSE169159 / 201533</text>
+  <text x="50" y="668" class="box-sub">  mmr_rnaseq / GSE207750 独立验证</text>
+
+  <!-- Arrow Stage 1 -> Stage 2 -->
+  <line x1="280" y1="360" x2="306" y2="360" stroke="#3a5163" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- ==================== STAGE 2 ==================== -->
+  <rect x="312" y="90" width="248" height="606" rx="8" fill="#fafcfd" stroke="#d0dfe6" stroke-width="1.2"/>
+  <rect x="324" y="102" width="22" height="22" rx="11" fill="#32699c"/>
+  <text x="335" y="117" text-anchor="middle" class="sec-num">2</text>
+  <text x="354" y="118" class="sec-title">分组留出与折内预处理</text>
+
+  <!-- Outer Holdout -->
+  <rect x="326" y="138" width="220" height="150" rx="6" fill="#ffffff" stroke="#89a4b8" stroke-width="1.2"/>
+  <text x="338" y="158" class="box-title">外层严格分组留出 (Outer Loop)</text>
+  <text x="338" y="178" class="box-sub">1. 留一研究 (9 SDY studies)</text>
+  <text x="338" y="196" class="box-sub">2. 留一芯片平台 (4 array groups)</text>
+  <text x="338" y="214" class="box-sub">3. 跨疫苗路线 (TIV → LAIV)</text>
+  <text x="338" y="232" class="box-sub">4. 跨病毒 / 外部 RNA-seq 验证</text>
+  <rect x="338" y="247" width="196" height="28" rx="4" fill="#fbece0" stroke="#be632b" stroke-width="0.9"/>
+  <text x="436" y="265" text-anchor="middle" class="badge" fill="#a84915">跨域时自动剔除重叠研究样本</text>
+
+  <line x1="436" y1="288" x2="436" y2="310" stroke="#3a5163" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Training-fold only preprocessing -->
+  <rect x="326" y="314" width="220" height="198" rx="6" fill="#eef6f5" stroke="#007b71" stroke-width="1.3"/>
+  <text x="338" y="334" class="box-title">仅在训练折内拟合预处理</text>
+  <rect x="338" y="346" width="196" height="36" rx="4" fill="#ffffff" stroke="#9acbc5"/>
+  <text x="436" y="362" text-anchor="middle" class="box-title" style="font-size:10.8px">中位数填补 + Z-score 标准化</text>
+  <text x="436" y="376" text-anchor="middle" class="box-sub">临床与模块分支各自独立变换</text>
+  <line x1="436" y1="382" x2="436" y2="398" stroke="#007b71" stroke-width="1.2" marker-end="url(#arr-teal)"/>
+  <rect x="338" y="401" width="196" height="44" rx="4" fill="#ffffff" stroke="#9acbc5"/>
+  <text x="436" y="418" text-anchor="middle" class="box-title" style="font-size:10.8px">单变量 F 统计量筛选 Top-10</text>
+  <text x="436" y="435" text-anchor="middle" class="box-sub">341 BTM → 10 个候选变化模块</text>
+  <line x1="436" y1="445" x2="436" y2="461" stroke="#007b71" stroke-width="1.2" marker-end="url(#arr-teal)"/>
+  <rect x="338" y="464" width="196" height="38" rx="4" fill="#d9f0ec" stroke="#007b71"/>
+  <text x="436" y="480" text-anchor="middle" class="box-title" style="font-size:10.5px">训练目标构造（回归可选锚定）</text>
+  <text x="436" y="495" text-anchor="middle" class="mono">Δ = y_post − y_pre (--anchor)</text>
+
+  <!-- Anchor guidance box -->
+  <rect x="326" y="528" width="220" height="154" rx="6" fill="#fffaf4" stroke="#d99a6c" stroke-width="1.1" stroke-dasharray="4,3"/>
+  <text x="338" y="548" class="box-title" fill="#a84915">基线锚定适用准则</text>
+  <text x="338" y="569" class="box-sub" style="font-weight:700">✓ 启用 --anchor（推荐）</text>
+  <text x="338" y="586" class="box-sub">  连续既往免疫基线（如流感 HAI）</text>
+  <text x="338" y="602" class="box-sub">  消除岭收缩偏置与树边界截断</text>
+  <text x="338" y="627" class="box-sub" style="font-weight:700">○ 关闭 --anchor（默认直接模式）</text>
+  <text x="338" y="644" class="box-sub">  抗原初免 / 检测限截断基线</text>
+  <text x="338" y="660" class="box-sub">  （如原发新冠 mRNA / MMR）</text>
+
+  <!-- Arrow Stage 2 -> Stage 3 -->
+  <line x1="560" y1="322" x2="586" y2="322" stroke="#007b71" stroke-width="1.9" marker-end="url(#arr-teal)"/>
+  <line x1="560" y1="604" x2="586" y2="604" stroke="#3a5163" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+
+  <!-- ==================== STAGE 3 ==================== -->
+  <rect x="592" y="90" width="366" height="606" rx="8" fill="#fafcfd" stroke="#d0dfe6" stroke-width="1.2"/>
+  <rect x="604" y="102" width="22" height="22" rx="11" fill="#007b71"/>
+  <text x="615" y="117" text-anchor="middle" class="sec-num">3</text>
+  <text x="634" y="118" class="sec-title">VaxScope 0.2.0 双模式建模引擎</text>
+
+  <!-- Fast Mode Box (Primary) -->
+  <rect x="606" y="138" width="338" height="394" rx="7" fill="#edf8f6" stroke="#007b71" stroke-width="1.6"/>
+  <rect x="616" y="148" width="318" height="26" rx="4" fill="#007b71"/>
+  <text x="775" y="165" text-anchor="middle" style="font-size:11.8px;font-weight:700;fill:#ffffff">V9 固定双视图融合模式（主推 · vaxscope fast）</text>
+
+  <!-- Two Parallel Views -->
+  <!-- Left view: Clinical -->
+  <rect x="616" y="186" width="152" height="148" rx="5" fill="#ffffff" stroke="#5b8db8" stroke-width="1.2"/>
+  <text x="692" y="205" text-anchor="middle" class="box-title" style="font-size:11.2px;fill:#225380">视图 A · 临床基线</text>
+  <text x="692" y="220" text-anchor="middle" class="box-sub">X_clin (3 维)</text>
+  <rect x="625" y="230" width="134" height="38" rx="4" fill="#f1f6fb" stroke="#9bb9d4"/>
+  <text x="692" y="246" text-anchor="middle" class="box-title" style="font-size:10.3px">强正则线性</text>
+  <text x="692" y="260" text-anchor="middle" class="box-sub" style="font-size:9.2px">Ridge(α=50) / Logit(C=.02)</text>
+  <rect x="625" y="274" width="134" height="38" rx="4" fill="#f1f6fb" stroke="#9bb9d4"/>
+  <text x="692" y="290" text-anchor="middle" class="box-title" style="font-size:10.3px">轻量极端随机树*</text>
+  <text x="692" y="304" text-anchor="middle" class="box-sub" style="font-size:9.3px">32 trees, leaf ≥ 5</text>
+  <text x="692" y="327" text-anchor="middle" class="mono">→ ŷ_clin (均值)</text>
+
+  <!-- Right view: Joint -->
+  <rect x="782" y="186" width="152" height="148" rx="5" fill="#ffffff" stroke="#007b71" stroke-width="1.2"/>
+  <text x="858" y="205" text-anchor="middle" class="box-title" style="font-size:11.2px;fill:#00665e">视图 B · 联合视图</text>
+  <text x="858" y="220" text-anchor="middle" class="box-sub">X_clin + Top-10 BTM</text>
+  <rect x="791" y="230" width="134" height="38" rx="4" fill="#eaf6f4" stroke="#8cc8c1"/>
+  <text x="858" y="246" text-anchor="middle" class="box-title" style="font-size:10.3px">强正则线性</text>
+  <text x="858" y="260" text-anchor="middle" class="box-sub" style="font-size:9.2px">Ridge(α=50) / Logit(C=.02)</text>
+  <rect x="791" y="274" width="134" height="38" rx="4" fill="#eaf6f4" stroke="#8cc8c1"/>
+  <text x="858" y="290" text-anchor="middle" class="box-title" style="font-size:10.3px">轻量极端随机树*</text>
+  <text x="858" y="304" text-anchor="middle" class="box-sub" style="font-size:9.3px">32 trees, leaf ≥ 5</text>
+  <text x="858" y="327" text-anchor="middle" class="mono">→ ŷ_joint (均值)</text>
+
+  <!-- Merge lines to Blend -->
+  <path d="M692,334 L692,349 L775,349 L775,360" fill="none" stroke="#007b71" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M858,334 L858,349 L775,349" fill="none" stroke="#007b71" stroke-width="1.5"/>
+
+  <!-- Blend Box -->
+  <rect x="616" y="364" width="318" height="58" rx="5" fill="#ffffff" stroke="#007b71" stroke-width="1.4"/>
+  <text x="775" y="383" text-anchor="middle" class="box-title">双视图等权融合 &amp; 锚定还原</text>
+  <text x="775" y="400" text-anchor="middle" class="mono">ŷ_blend = 0.5·ŷ_clin + 0.5·ŷ_joint</text>
+  <text x="775" y="415" text-anchor="middle" class="box-sub">若启用 --anchor：ŷ_post = y_pre + Δ̂_blend</text>
+
+  <!-- Fast Performance Summary Strip -->
+  <rect x="616" y="432" width="318" height="90" rx="5" fill="#d9f0ec" stroke="#53a89f" stroke-width="1"/>
+  <text x="628" y="451" class="metric">实测提速 57–4,000× · 11 流程精度第 1</text>
+  <text x="628" y="470" class="box-sub">• 锚定回归 MAE：<tspan font-weight="700" fill="#005d55">1.4615</tspan>（8/9 胜 V8 &amp; 临床，CI 不跨零）</text>
+  <text x="628" y="488" class="box-sub">• 直接分类 Brier：<tspan font-weight="700" fill="#005d55">0.2129</tspan>（AUC 0.764，9 折 0.53 s）</text>
+  <text x="628" y="506" class="box-sub">• *纯线性 (--linear-only)：9 折仅 <tspan font-weight="700" fill="#005d55">0.014–0.031 s</tspan></text>
+
+  <!-- Benchmark Mode Box (Secondary / Research) -->
+  <rect x="606" y="546" width="338" height="136" rx="7" fill="#f6f7f9" stroke="#99aab8" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="618" y="567" class="box-title">V8 完整选模模式（对照 · vaxscope benchmark）</text>
+  <text x="618" y="588" class="box-sub">• 回归 7 算法：Ridge / EN / SVR / RF / ET / GB / MLP</text>
+  <text x="618" y="606" class="box-sub">• 分类 7 算法：Logit / LDA / NB / RF / ET / GB / MLP</text>
+  <text x="618" y="624" class="box-sub">• 内层留一研究嵌套选模，保存每折 choices 与权重</text>
+  <text x="618" y="646" class="box-sub" fill="#4b6478">用途：算法族系统对比、多算法置换共识投票基础</text>
+  <text x="618" y="665" class="box-sub" fill="#9b4816">局限：9 折耗时 30–58 s，小样本内层选模方差较高</text>
+
+  <!-- Arrow Stage 3 -> Stage 4 -->
+  <line x1="958" y1="330" x2="984" y2="330" stroke="#007b71" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+  <line x1="958" y1="604" x2="984" y2="604" stroke="#3a5163" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+
+  <!-- ==================== STAGE 4 ==================== -->
+  <rect x="990" y="90" width="266" height="606" rx="8" fill="#fafcfd" stroke="#d0dfe6" stroke-width="1.2"/>
+  <rect x="1002" y="102" width="22" height="22" rx="11" fill="#be632b"/>
+  <text x="1013" y="117" text-anchor="middle" class="sec-num">4</text>
+  <text x="1032" y="118" class="sec-title">泛化评估与生物学机制闭环</text>
+
+  <!-- Output 4a: Benchmark & Generalization -->
+  <rect x="1004" y="138" width="238" height="166" rx="6" fill="#ffffff" stroke="#7aa3c7" stroke-width="1.2"/>
+  <text x="1016" y="158" class="box-title">A. 泛化与软件横向评测 (Fig. 5, 7)</text>
+  <text x="1016" y="178" class="box-sub">• 跨研究 (9 组)：MAE 1.462 / Brier 0.213</text>
+  <text x="1016" y="196" class="box-sub">• 跨芯片 (4 组)：MAE 1.647 (4/4 胜临床)</text>
+  <text x="1016" y="214" class="box-sub">• TIV→LAIV (n=27)：三株全面优于临床</text>
+  <text x="1016" y="232" class="box-sub">• 外部 RNA-seq：MMR / GSE201533 /</text>
+  <text x="1016" y="248" class="box-sub">  GSE169159 原生验证优于 RF</text>
+  <text x="1016" y="266" class="box-sub">• 跨病毒零样本：流感→麻疹 0.60，</text>
+  <text x="1016" y="282" class="box-sub">  流感→新冠衰减（清晰界定适用域）</text>
+
+  <!-- Output 4b: Signature Discovery & Ablation -->
+  <rect x="1004" y="318" width="238" height="166" rx="6" fill="#eef7f6" stroke="#53a89f" stroke-width="1.2"/>
+  <text x="1016" y="338" class="box-title">B. 免疫特征发现与消融 (Fig. 4)</text>
+  <text x="1016" y="358" class="box-sub">• 9 折筛选频次 + 7 算法置换 × 40 投票</text>
+  <text x="1016" y="376" class="box-sub">• 锁定 5 模块：<tspan font-weight="700" fill="#00665e">M8, S3, M6, M15, M32.5</tspan></text>
+  <text x="1016" y="394" class="box-sub">• GO BP 富集（15,340 基因背景）：</text>
+  <text x="1016" y="411" class="box-sub">  M6/M15/M8 有丝分裂与周期 (q≤2e−3)</text>
+  <text x="1016" y="429" class="box-sub">• 去模块重拟合消融：</text>
+  <text x="1016" y="446" class="box-sub">  删 S3 → H1 +0.031；全删 → +0.041</text>
+  <text x="1016" y="468" class="mono">vaxscope evidence (超几何 + BH FDR)</text>
+
+  <!-- Output 4c: Multi-omics Interpretation -->
+  <rect x="1004" y="498" width="238" height="184" rx="6" fill="#fdf5ee" stroke="#d99a6c" stroke-width="1.2"/>
+  <text x="1016" y="518" class="box-title">C. 独立多组学方向验证 (Fig. 6)</text>
+  <text x="1016" y="538" class="box-sub">• 流感 Bulk RNA (GSE207750)：5/5 正向</text>
+  <text x="1016" y="556" class="box-sub">• 新冠 Bulk RNA (GSE190747)：</text>
+  <text x="1016" y="572" class="box-sub">  增殖轴弱正向，S3 负向（呼应跨病毒）</text>
+  <text x="1016" y="590" class="box-sub">• 浆细胞 ATAC (GSE203112)：</text>
+  <text x="1016" y="606" class="box-sub">  M8/M6/M15/S3 启动子染色质开放</text>
+  <text x="1016" y="624" class="box-sub">• H5N1 scRNA (GSE165907)：</text>
+  <text x="1016" y="640" class="box-sub">  增殖轴 4/4 供体上调，S3 3/4 上调</text>
+  <text x="1016" y="664" class="badge" fill="#a84915">M32.5 跨模态方向不一致 → 待注释复核</text>
+
+  <!-- Footer -->
+  <line x1="24" y1="714" x2="1256" y2="714" stroke="#cad7df" stroke-width="1"/>
+  <text x="24" y="736" class="foot">VaxScope 0.2.0 (Python ≥ 3.10)  |  CLI：vaxscope score · vaxscope fast [--linear-only] [--anchor COL] · vaxscope benchmark · vaxscope evidence</text>
+  <text x="1256" y="736" text-anchor="end" class="foot">严格训练折内拟合，无测试集泄露  ·  2026-12-23</text>
+  <text x="24" y="758" class="foot" style="fill:#6c8293">注：SDY56 长期随访子集（n = 34，D30→D180）因短期 RNA 配对交集仅 5 人，暂仅作描述分析（Fig. 3），不纳入上述预测模型训练流程。</text>
+</svg>

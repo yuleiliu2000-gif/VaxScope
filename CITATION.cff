@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use VaxScope in your research, please cite it as below."
+title: "VaxScope: a leakage-guarded, sub-second framework for cross-cohort vaccine antibody prediction, durability modeling and multi-omics interpretation"
+type: software
+version: "0.2.0"
+date-released: "2026-12-23"
+license: MIT
+repository-code: "https://github.com/yuleiliu2000-gif/VaxScope"
+authors:
+  - family-names: Liu
+    given-names: Yulei
+    email: liuyulei2022@sinh.ac.cn
+keywords:
+  - systems vaccinology
+  - vaccine response prediction
+  - blood transcription modules
+  - cross-cohort generalization
+  - multi-omics validation
+  - antibody durability
