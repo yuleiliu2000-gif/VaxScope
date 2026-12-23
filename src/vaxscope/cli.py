@@ -68,14 +68,17 @@ def main():
         else:
             p.add_argument("--modules", required=True)
             if name == "score":
-                p.add_argument("--baseline", required=True)
+                p.add_argument(
+                    "--baseline", help="Optional baseline for paired rank changes"
+                )
                 p.add_argument("--followup", required=True)
                 p.add_argument("--min-coverage", type=float, default=0.6)
             else:
                 p.add_argument("--evidence", required=True)
-    from . import omics
+    from . import omics, rna
 
     omics.register(subs)
+    rna.register(subs)
     a = parser.parse_args()
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         parser.error("Choose a new or empty output directory")
@@ -87,6 +90,9 @@ def main():
         )
 
     try:
+        if a.cmd == "rna":
+            print(rna.run(read(a.csv), a).round(5))
+            return
         if a.cmd == "omics":
             omics.run(a)
             return
@@ -124,7 +130,10 @@ def main():
             print(summary.loc[["clinical", "selected_RNA"]].round(4).to_string())
         elif a.cmd == "score":
             s, q = score(
-                read(a.baseline), read(a.followup), read(a.modules), a.min_coverage
+                read(a.baseline) if a.baseline else None,
+                read(a.followup),
+                read(a.modules),
+                a.min_coverage,
             )
             s.to_csv(a.out / "scores.csv", index=False)
             q.to_csv(a.out / "coverage.csv", index=False)

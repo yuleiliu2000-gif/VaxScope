@@ -1,4 +1,4 @@
-# VaxScope v0.3.0 — Methods & Architecture Summary
+# VaxScope v0.4.0 — Methods & Architecture Summary
 
 VaxScope is a leakage-guarded computational framework for cross-cohort vaccine antibody prediction, long-term durability modeling, and exploratory multi-omics analysis.
 

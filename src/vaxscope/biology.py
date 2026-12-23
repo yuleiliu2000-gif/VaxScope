@@ -18,18 +18,24 @@ def membership(table):
 def score(before, after, modules, min_coverage=0.6):
     if not 0 < min_coverage <= 1:
         raise ValueError("Coverage must be in (0,1]")
-    for frame in (before, after):
+    frames = (after,) if before is None else (before, after)
+    for frame in frames:
         if frame.id.duplicated().any() or frame.id.isna().any():
             raise ValueError("Duplicate or missing ID")
-    a = before.set_index("id")
-    b = after.set_index("id")
-    if set(a.index) != set(b.index) or set(a.columns) != set(b.columns):
-        raise ValueError("Supply paired IDs and a fixed gene background")
-    a = a.astype(float)
-    b = b.loc[a.index, a.columns].astype(float)
-    if not np.isfinite(a.values).all() or not np.isfinite(b.values).all():
+    b = after.set_index("id").astype(float)
+    a = None if before is None else before.set_index("id")
+    if a is not None:
+        if set(a.index) != set(b.index) or set(a.columns) != set(b.columns):
+            raise ValueError("Supply paired IDs and a fixed gene background")
+        a = a.astype(float)
+        b = b.loc[a.index, a.columns]
+    if (a is not None and not np.isfinite(a.values).all()) or not np.isfinite(
+        b.values
+    ).all():
         raise ValueError("Missing expression")
-    delta = b.rank(axis=1, pct=True) - a.rank(axis=1, pct=True)
+    delta = b.rank(axis=1, pct=True)
+    if a is not None:
+        delta -= a.rank(axis=1, pct=True)
     out = {}
     qc = []
     for module, genes in membership(modules).items():
@@ -38,7 +44,7 @@ def score(before, after, modules, min_coverage=0.6):
         if cov >= min_coverage:
             out["module__" + module] = delta[keep].mean(axis=1)
         qc.append((module, len(genes), len(keep), cov, cov >= min_coverage))
-    return pd.DataFrame(out, index=a.index).reset_index(), pd.DataFrame(
+    return pd.DataFrame(out, index=b.index).reset_index(), pd.DataFrame(
         qc, columns="module total observed coverage eligible".split()
     )
 

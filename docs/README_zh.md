@@ -1,10 +1,22 @@
-# VaxScope 0.3.0 中文使用指南
+# VaxScope 0.4.0 中文使用指南
 
 [英文首页](../README.md) · [下载 ZIP](https://github.com/yuleiliu2000-gif/VaxScope/archive/refs/heads/main.zip) · [算法说明](Methods.md) · [引用信息](../CITATION.cff)
 
-VaxScope 是一款用于疫苗抗体应答研究的 Python 命令行工具，可评估转录模块能否在临床变量基础上提高跨研究预测表现。软件会轮流留出整项研究或指定分组，并输出每组的预测误差和逐人预测记录。使用者需要提供已知结局。软件不含临床预训练模型。
+VaxScope 是一款用于疫苗抗体应答研究的 Python 命令行工具，可用 bulk RNA 表达或血液转录模块预测后续抗体滴度。软件会轮流留出整项研究或指定分组，并输出每组的预测误差和逐人预测记录。使用者需要提供已知结局。软件不含临床预训练模型。
 
 ![VaxScope 命令、输入和输出速查图](VaxScope_Flowchart.svg)
+
+## 用 bulk RNA 预测抗体滴度
+
+输入为一人一行，每次分析只包含一种终点。保留 `id,study,endpoint,predict_day,outcome_day,target` 与 `module__` 或 `gene__` 特征列。滴度可先按方案转为 log₂。直接输入表达时需要统一特征与单位。对单时间点表达评分时只给 `--followup`，成对分析时再给 `--baseline`。用参与者 ID 将分数与滴度表合并。
+
+```bash
+vaxscope score --followup day7.csv --modules membership.csv --out day7_scores
+vaxscope rna joined.csv --out held_studies
+vaxscope rna single_cohort.csv --axis within --folds 5 --repeats 5 --out internal_cv
+```
+
+`rna` 只使用表达和转录模块。缺失值填补、标准化和特征筛选在训练折内完成。比较对象包括训练折均值、岭回归及随机森林。可查看逐人折外预测、误差及入选特征。单队列重复交叉验证与留整项研究的评估分开解释。
 
 ## 一、下载与安装
 
@@ -32,7 +44,7 @@ python -m pip install .
 vaxscope --version
 ```
 
-显示 `vaxscope 0.3.0` 即安装成功。pip 会安装 NumPy、pandas、SciPy、scikit-learn 和 threadpoolctl。首次安装通常需要联网。运行示例无需服务器、GPU 或真实样本。
+显示 `vaxscope 0.4.0` 即安装成功。pip 会安装 NumPy、pandas、SciPy、scikit-learn 和 threadpoolctl。首次安装通常需要联网。运行示例无需服务器、GPU 或真实样本。
 
 以下命令按顺序在项目根目录执行。**每次运行都要选择新的或空的输出目录**。如需重跑，请同步更改后续命令所引用的文件路径。示例合成数据仅供测试，模块编号无生物学含义。
 

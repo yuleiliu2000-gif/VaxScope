@@ -2,9 +2,9 @@
 
 [中文使用指南](docs/README_zh.md) · [Methods](docs/Methods.md) · [Download ZIP](https://github.com/yuleiliu2000-gif/VaxScope/archive/refs/heads/main.zip) · [Citation](CITATION.cff) · [MIT license](LICENSE)
 
-VaxScope is a Python command-line tool for evaluating antibody response predictions across independent studies. Compare a clinical baseline with a model that adds blood transcription modules (BTMs), inspect predictions for each held-out study, and check whether a module overlaps an independent set of genes.
+VaxScope is a Python command-line tool for evaluating antibody response predictions across independent studies. The RNA-only workflow predicts a continuous antibody titre from bulk expression or blood transcription modules (BTMs). It also provides paired molecular analysis and configurable figures.
 
-**Version 0.3.0** requires Python 3.10 or newer. The examples below generate all inputs locally. No patient data, pretrained model, GPU or server account is needed. This software evaluates labeled research cohorts and does not provide individual clinical advice.
+**Version 0.4.0** requires Python 3.10 or newer. The examples below generate all inputs locally. No patient data, pretrained model, GPU or server account is needed. This software evaluates labeled research cohorts and does not provide individual clinical advice.
 
 ## Download and install
 
@@ -32,7 +32,7 @@ python -m pip install .
 vaxscope --version
 ```
 
-Expect `vaxscope 0.3.0`. Pip installs NumPy, pandas, SciPy, scikit-learn and threadpoolctl. See [pyproject.toml](pyproject.toml) for version ranges. If activation is unavailable, use the virtual environment’s Python directly, for example `.\.venv\Scripts\python.exe -m pip install .` and `.\.venv\Scripts\python.exe -m vaxscope.cli --help` on Windows.
+Expect `vaxscope 0.4.0`. Pip installs NumPy, pandas, SciPy, scikit-learn and threadpoolctl. See [pyproject.toml](pyproject.toml) for version ranges. If activation is unavailable, use the virtual environment’s Python directly, for example `.\.venv\Scripts\python.exe -m pip install .` and `.\.venv\Scripts\python.exe -m vaxscope.cli --help` on Windows.
 
 ## First run
 
@@ -174,31 +174,21 @@ Use `--analyses hic --plots hic` with just the assembly, region, Hi-C file, reso
 
 The joint table ranks gene-level evidence across experiments. Concordance alone cannot establish regulation, replication or clinical utility. The optional genomic panels are descriptive. Raw contact counts depend strongly on genomic distance.
 
+## Predict antibody titres from bulk RNA alone
+
+Prepare per-participant gene expression matrices with an `id` column. For a single visit, run `score` with `--followup` and `--modules`; for paired changes, also pass `--baseline`. Join scores to the measured outcome by participant ID. Use a unique ID per participant, one endpoint per file, and `study,endpoint,predict_day,outcome_day,target` columns. Transform antibody titres to the desired scale before fitting, such as log₂ HAI. Genes supplied directly must use a `gene__` prefix. Rank-based module columns use `module__`.
+
+```bash
+vaxscope score --followup day7.csv --modules membership.csv --out day7_scores
+vaxscope rna joined.csv --out held_studies
+vaxscope rna single_cohort.csv --axis within --folds 5 --repeats 5 --out internal_cv
+```
+
+The `rna` command uses only prefixed RNA features. It estimates imputation, scaling and feature selection inside each training fold. It compares its fixed ridge–ExtraTrees average with a fold-mean predictor, ridge with all RNA features, ridge with selected features and a forest on the same selected features. Outputs include fold metrics, out-of-fold predictions and selected features. `--axis within` estimates internal validation for one study. A study holdout tests transfer to another study. The optional `omics` command uses independent processed molecular data.
+
 ## Research context
 
-![VaxScope analysis design and study results](docs/VaxScope.svg)
-
-The diagram summarizes the manuscript analysis. The influenza study used 246 participants across nine studies and three strain-specific endpoints. The project’s reported mean MAE was 1.4615 log₂ HAI for anchored regression and its mean Brier score was 0.2129 for classification. Runtime depends on hardware, data and settings. The synthetic examples exercise the software independently of these estimates.
-
-<details>
-<summary>Selected manuscript comparisons across nine influenza studies</summary>
-
-| Workflow | Regression Mean MAE (log₂ HAI) | Reg. 9-Fold Wall Time | Classification Mean Brier | Cls. Mean AUROC | Cls. 9-Fold Wall Time |
-|---|---:|---:|---:|---:|---:|
-| **VaxScope 0.2.0** | **1.4615** | **0.45 s** | **0.2129** | **0.7645** | **0.53 s** |
-| `randomForest` | 1.5325 | 17.74 s | 0.2211 | 0.6768 | 6.89 s |
-| `glmnet` | 1.5375 | 0.22 s | 0.2202 | 0.7217 | 0.30 s |
-| `AutoML-7 (SIMON-style)` | 1.5503 | 57.67 s | 0.2200 | 0.7120 | 30.31 s |
-| `gbm` | 1.5714 | 5.48 s | 0.2151 | 0.7135 | 5.98 s |
-| `LightGBM` | 1.5765 | 4.60 s | 0.2165 | 0.7101 | 5.06 s |
-| `XGBoost` | 1.5812 | 20.24 s | 0.2231 | 0.7187 | 11.42 s |
-| `PLS (scikit-learn)` | 1.7999 | 0.94 s | 0.2555 | — | 1.76 s |
-
-The AutoML-7 row represents a SIMON-style comparison. The R and external ML tools in this table are separate analyses.
-
-</details>
-
-The repository provides the evaluation CLI. Participant records, the study-specific BTM collection, external comparator pipelines and manuscript analysis tables are outside this distribution. The CLI expects a common endpoint and outcome day within each run. It does not automatically harmonize different follow-up windows.
+Antibody titres are laboratory measures of immunogenicity. The RNA-only prediction workflow and the molecular interpretation commands can be used independently. The original clinical and joint comparisons remain available through `fast` and `benchmark` for separate research questions.
 
 ## Troubleshooting and development
 
