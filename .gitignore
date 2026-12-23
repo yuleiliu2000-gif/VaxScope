@@ -7,3 +7,13 @@ build/
 .DS_Store
 results/
 *.csv.bak
+.env
+.env.*
+data/
+*.csv
+*.tsv
+*.rds
+*.h5ad
+*.fastq*
+*.bam
+*.xlsx
