@@ -41,7 +41,15 @@ def register(commands):
     p.add_argument("--index", type=Path, default=None, help="Salmon or STAR genome index")
     p.add_argument("--gtf", type=Path, default=None, help="Gene annotation GTF (for STAR/featureCounts)")
     p.add_argument("--modules", type=Path, default=None, help="Optional BTM module,gene CSV for scoring")
+    p.add_argument(
+        "--tx2gene",
+        type=Path,
+        default=None,
+        help="Optional transcript-to-gene table (CSV/TSV) used to aggregate Salmon quant.sf",
+    )
     p.add_argument("--min-coverage", type=float, default=0.6)
+    p.add_argument("--min-cpm", type=float, default=1.0, help="Drop genes with CPM below this in <min-samples samples")
+    p.add_argument("--min-samples", type=int, default=1, help="Minimum samples with CPM >= min-cpm to keep a gene")
     p.add_argument("--baseline-visit", default="D0")
     p.add_argument("--followup-visit", default="D7")
     p.add_argument("--threads", type=int, default=4)
@@ -98,11 +106,132 @@ def build_fastq_commands(sheet: pd.DataFrame, out: Path, quantifier: str, index:
             shlex.quote(str(quant_dir / f"{sid}_Aligned.sortedByCoord.out.bam"))
             for sid in sheet["sample_id"].astype(str)
         )
+        has_paired = bool(
+            "r2" in sheet.columns
+            and sheet["r2"].notna().any()
+            and sheet["r2"].astype(str).str.strip().ne("").any()
+        )
+        paired_flags = "-p --countReadPairs " if has_paired else ""
         cmds.append(
-            f"featureCounts -T {threads} -a {shlex.quote(gtf_s)} "
+            f"featureCounts -T {threads} {paired_flags}-a {shlex.quote(gtf_s)} "
             f"-o {shlex.quote(str(quant_dir / 'featureCounts.txt'))} {bams}"
         )
     return cmds
+
+
+def load_tx2gene(path: Path) -> pd.DataFrame:
+    """Load a transcript-to-gene mapping table (with or without header)."""
+    path = Path(path)
+    sep = "\t" if path.suffix.lower() in (".tsv", ".txt") else ","
+    df = pd.read_csv(path, sep=sep, dtype=str)
+    cols = [c.lower() for c in df.columns]
+    if any(c in ("transcript", "transcript_id", "tx", "tx_id", "name") for c in cols) and any(
+        c in ("gene", "gene_id", "gene_name", "symbol") for c in cols
+    ):
+        tx_col = next(c for c in df.columns if c.lower() in ("transcript", "transcript_id", "tx", "tx_id", "name"))
+        gene_col = next(c for c in df.columns if c.lower() in ("gene", "gene_id", "gene_name", "symbol"))
+        out = df[[tx_col, gene_col]].copy()
+        out.columns = ["transcript", "gene"]
+    else:
+        out = pd.read_csv(path, sep=sep, header=None, dtype=str).iloc[:, :2]
+        out.columns = ["transcript", "gene"]
+    out["transcript"] = out["transcript"].astype(str).str.strip()
+    out["gene"] = out["gene"].astype(str).str.strip()
+    return out.drop_duplicates("transcript").set_index("transcript")["gene"]
+
+
+def parse_salmon_quant(
+    quant_dir: Path,
+    sample_ids: list[str] | None = None,
+    tx2gene: Path | pd.DataFrame | None = None,
+    abundance: str = "NumReads",
+) -> pd.DataFrame:
+    """Parse Salmon quant.sf files into a gene-by-sample count/TPM matrix.
+
+    ``quant_dir`` may be a directory containing ``<sample_id>/quant.sf``
+    subdirectories (as produced by ``salmon quant -o quant/<sample_id>``) or
+    a single ``quant.sf`` file. When ``tx2gene`` is given, transcript-level
+    abundances are summed to gene level.
+    """
+    quant_dir = Path(quant_dir)
+    files: dict[str, Path] = {}
+    if quant_dir.is_file():
+        files[quant_dir.parent.name or "sample"] = quant_dir
+    elif sample_ids:
+        for sid in sample_ids:
+            p = quant_dir / str(sid) / "quant.sf"
+            if p.exists():
+                files[str(sid)] = p
+    else:
+        for p in sorted(quant_dir.glob("*/quant.sf")):
+            files[p.parent.name] = p
+        if not files and (quant_dir / "quant.sf").exists():
+            files[quant_dir.name or "sample"] = quant_dir / "quant.sf"
+    if not files:
+        raise FileNotFoundError(f"No Salmon quant.sf files found under {quant_dir}")
+
+    cols = {}
+    for sid, p in files.items():
+        df = pd.read_csv(p, sep="\t")
+        if "Name" not in df.columns or abundance not in df.columns:
+            raise ValueError(f"{p} lacks required columns Name/{abundance}")
+        cols[sid] = pd.to_numeric(df.set_index("Name")[abundance], errors="coerce").fillna(0.0)
+    mat = pd.DataFrame(cols)
+    mat.index = mat.index.astype(str)
+    if tx2gene is not None:
+        if isinstance(tx2gene, pd.Series):
+            mapping = tx2gene
+        elif isinstance(tx2gene, pd.DataFrame):
+            tdf = tx2gene.copy()
+            if tdf.shape[1] < 2:
+                raise ValueError("tx2gene DataFrame requires two columns")
+            tdf = tdf.iloc[:, :2]
+            tdf.columns = ["transcript", "gene"]
+            mapping = tdf.drop_duplicates("transcript").set_index("transcript")["gene"]
+        else:
+            mapping = load_tx2gene(tx2gene)
+        genes = mat.index.map(mapping)
+        keep = pd.notna(genes)
+        mat = mat.loc[keep].copy()
+        mat.index = genes[keep]
+        mat = mat.groupby(level=0).sum()
+    return mat
+
+
+def parse_featurecounts(path: Path, sample_ids: list[str] | None = None) -> pd.DataFrame:
+    """Parse a featureCounts ``featureCounts.txt`` file into a gene-by-sample matrix."""
+    path = Path(path)
+    lines = path.read_text().splitlines()
+    header_idx = next(
+        (i for i, line in enumerate(lines) if line.strip() and not line.startswith("#")),
+        None,
+    )
+    if header_idx is None:
+        raise ValueError(f"{path} does not look like a featureCounts table")
+    df = pd.read_csv(path, sep="\t", skiprows=header_idx)
+    if "Geneid" not in df.columns:
+        raise ValueError(f"{path} lacks a Geneid column")
+    annotation = [c for c in df.columns[:6] if c in ("Geneid", "Chr", "Start", "End", "Strand", "Length")]
+    count_cols = [c for c in df.columns if c not in annotation]
+    if not count_cols:
+        raise ValueError(f"{path} has no count columns")
+    out = df.set_index("Geneid")[count_cols].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    renamed = {}
+    for c in count_cols:
+        chosen = None
+        if sample_ids:
+            matches = [str(sid) for sid in sample_ids if str(sid) in str(c)]
+            if matches:
+                chosen = max(matches, key=len)
+        if chosen is None:
+            chosen = Path(str(c)).name
+            for suffix in (".bam", ".sortedByCoord.out", ".out"):
+                if chosen.endswith(suffix):
+                    chosen = chosen[: -len(suffix)]
+        renamed[c] = chosen
+    out = out.rename(columns=renamed)
+    out.index = out.index.astype(str)
+    return out.groupby(level=0).sum()
 
 
 def counts_to_table(
@@ -112,6 +241,8 @@ def counts_to_table(
     baseline_visit: str = "D0",
     followup_visit: str = "D7",
     min_coverage: float = 0.6,
+    min_cpm: float = 1.0,
+    min_samples: int = 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     """Normalize gene-by-sample counts (CPM) and build participant modeling table."""
     req = {"id", "sample_id", "visit"}
@@ -130,6 +261,12 @@ def counts_to_table(
     lib = mat.sum(axis=0).replace(0, np.nan)
     cpm = mat.div(lib, axis=1) * 1e6
     cpm = cpm.fillna(0.0)
+    if min_cpm > 0:
+        keep = (cpm >= min_cpm).sum(axis=1) >= max(1, int(min_samples))
+        if keep.any():
+            cpm = cpm.loc[keep]
+        else:
+            cpm = cpm.loc[[cpm.max(axis=1).idxmax()]]
 
     s = sheet[sheet["sample_id"].astype(str).isin(sample_ids)].copy()
     s["id"] = s["id"].astype(str)
@@ -214,9 +351,21 @@ def run(args):
         (out / "quant").mkdir(exist_ok=True)
         for cmd in cmds:
             subprocess.run(cmd, shell=True, check=True)
-        return {"script": str(script), "commands": len(cmds), "mode": "executed"}
+        sample_ids = sheet["sample_id"].astype(str).tolist()
+        if args.quantifier == "salmon":
+            counts = parse_salmon_quant(
+                out / "quant",
+                sample_ids=sample_ids,
+                tx2gene=args.tx2gene,
+                abundance="NumReads",
+            )
+        else:
+            fc_path = out / "quant" / "featureCounts.txt"
+            counts = parse_featurecounts(fc_path, sample_ids=sample_ids)
+        counts.to_csv(out / "counts_matrix.csv")
+    else:
+        counts = pd.read_csv(args.counts)
 
-    counts = pd.read_csv(args.counts)
     modules_df = pd.read_csv(args.modules) if args.modules else None
     table, qc = counts_to_table(
         counts,
@@ -225,8 +374,15 @@ def run(args):
         baseline_visit=args.baseline_visit,
         followup_visit=args.followup_visit,
         min_coverage=args.min_coverage,
+        min_cpm=args.min_cpm,
+        min_samples=args.min_samples,
     )
     table.to_csv(out / "modeling_table.csv", index=False)
     if qc is not None:
         qc.to_csv(out / "coverage.csv", index=False)
-    return {"rows": len(table), "columns": len(table.columns), "table": str(out / "modeling_table.csv")}
+    return {
+        "rows": len(table),
+        "columns": len(table.columns),
+        "genes": int(counts.shape[0]),
+        "table": str(out / "modeling_table.csv"),
+    }

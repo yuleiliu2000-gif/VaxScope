@@ -47,15 +47,74 @@ def _select_candidate_genes(
     train_mat: pd.DataFrame,
     max_genes: int = 1200,
     min_std: float = 1e-8,
+    min_mean_rank: float = 0.05,
 ) -> list[str]:
     """Select informative genes strictly inside the training fold (label-free)."""
     std = train_mat.std(axis=0).fillna(0.0)
-    valid = std[std > min_std]
+    base_valid = std[std > min_std]
+    valid = base_valid
+    if min_mean_rank > 0:
+        mean = train_mat.mean(axis=0)
+        valid = base_valid[mean.loc[base_valid.index] >= min_mean_rank]
+    if valid.empty:
+        valid = base_valid
     if valid.empty:
         return list(train_mat.columns[:max_genes])
     if len(valid) <= max_genes:
         return list(valid.index)
     return list(valid.sort_values(ascending=False).index[:max_genes])
+
+
+def _bounded_cluster_modules(
+    genes: list[str],
+    dist: np.ndarray,
+    n_modules: int,
+    min_genes: int,
+    max_cluster_size: int,
+    prefix: str,
+    linkage_method: str = "complete",
+) -> dict[str, list[str]]:
+    """Cluster a distance matrix and recursively split oversized clusters.
+
+    Complete linkage avoids the chaining that produced >500-gene mega-clusters,
+    and oversized clusters are recursively bisected until every module respects
+    ``max_cluster_size`` (hard upper bound; guarantees no giant artifact module).
+    """
+    n = len(genes)
+    if n < max(2, min_genes):
+        return {}
+    k_mod = max(2, min(n_modules, n // max(min_genes, 5)))
+    condensed = squareform(np.asarray(dist, dtype=float), checks=False)
+    Z = linkage(condensed, method=linkage_method)
+    cl = fcluster(Z, t=k_mod, criterion="maxclust")
+    pending = [np.where(cl == c)[0] for c in np.unique(cl)]
+    groups: list[np.ndarray] = []
+    while pending:
+        idx = pending.pop(0)
+        if len(idx) < min_genes:
+            continue
+        if len(idx) <= max_cluster_size:
+            groups.append(idx)
+            continue
+        sub_dist = dist[np.ix_(idx, idx)]
+        n_sub = max(2, int(np.ceil(len(idx) / max_cluster_size)))
+        n_sub = min(n_sub, len(idx))
+        Zs = linkage(squareform(sub_dist, checks=False), method=linkage_method)
+        sub = fcluster(Zs, t=n_sub, criterion="maxclust")
+        # Hard cap also handles degenerate zero-distance blocks where fcluster cannot split.
+        if len(np.unique(sub)) == 1:
+            for start in range(0, len(idx), max_cluster_size):
+                groups.append(idx[start : start + max_cluster_size])
+            continue
+        pending.extend(idx[sub == c] for c in np.unique(sub))
+    groups = [g for g in groups if len(g) >= min_genes]
+    groups.sort(key=lambda g: (int(g.min()), len(g)))
+    modules: dict[str, list[str]] = {}
+    idx = 1
+    for g in groups:
+        modules[f"{prefix}{idx}"] = sorted(genes[j] for j in g)
+        idx += 1
+    return modules
 
 
 def single_sample_cluster_assignments(
@@ -98,6 +157,8 @@ def fit_single_sample_modules(
     n_modules: int = 16,
     min_genes: int = 5,
     seed: int = 42,
+    max_cluster_size: int = 150,
+    min_mean_rank: float = 0.05,
 ) -> dict[str, list[str]]:
     """Build Tier-2 single-sample clustered modules strictly inside a training fold.
 
@@ -106,7 +167,7 @@ def fit_single_sample_modules(
             shared, locked supplementary modules (sclust__SC1..SCm) that can be
             projected onto held-out or n=1 samples without refitting.
     """
-    genes = _select_candidate_genes(train_rank, max_genes=max_genes)
+    genes = _select_candidate_genes(train_rank, max_genes=max_genes, min_mean_rank=min_mean_rank)
     if len(genes) < max(15, min_genes * 2):
         return {}
     mat = train_rank[genes].to_numpy(float)
@@ -127,19 +188,9 @@ def fit_single_sample_modules(
     np.fill_diagonal(co_cluster, 1.0)
     dist = np.clip(1.0 - co_cluster, 0.0, 1.0)
     np.fill_diagonal(dist, 0.0)
-    condensed = squareform(dist, checks=False)
-    Z = linkage(condensed, method="average")
-    k_mod = max(2, min(n_modules, n_genes // max(min_genes, 5)))
-    cl = fcluster(Z, t=k_mod, criterion="maxclust")
-
-    modules: dict[str, list[str]] = {}
-    idx = 1
-    for cid in range(1, k_mod + 1):
-        members = [genes[j] for j in range(n_genes) if cl[j] == cid]
-        if len(members) >= min_genes:
-            modules[f"SC{idx}"] = sorted(members)
-            idx += 1
-    return modules
+    return _bounded_cluster_modules(
+        genes, dist, n_modules, min_genes, max_cluster_size, prefix="SC", linkage_method="complete"
+    )
 
 
 def fit_multi_sample_modules(
@@ -147,13 +198,15 @@ def fit_multi_sample_modules(
     max_genes: int = 1000,
     n_modules: int = 16,
     min_genes: int = 5,
+    max_cluster_size: int = 150,
+    min_mean_rank: float = 0.05,
 ) -> dict[str, list[str]]:
     """Build Tier-3 multi-sample co-expression modules strictly inside a training fold.
 
     Uses label-free gene-gene Pearson correlation across training samples followed by
     average-linkage hierarchical clustering, locking gene lists for held-out/n=1 scoring.
     """
-    genes = _select_candidate_genes(train_rank, max_genes=max_genes)
+    genes = _select_candidate_genes(train_rank, max_genes=max_genes, min_mean_rank=min_mean_rank)
     if len(genes) < max(15, min_genes * 2) or len(train_rank) < 4:
         return {}
     mat = train_rank[genes].to_numpy(float)
@@ -162,19 +215,9 @@ def fit_multi_sample_modules(
     corr = np.clip(corr, -1.0, 1.0)
     dist = np.clip(1.0 - corr, 0.0, 2.0)
     np.fill_diagonal(dist, 0.0)
-    condensed = squareform(dist, checks=False)
-    Z = linkage(condensed, method="average")
-    k_mod = max(2, min(n_modules, len(genes) // max(min_genes, 5)))
-    cl = fcluster(Z, t=k_mod, criterion="maxclust")
-
-    modules: dict[str, list[str]] = {}
-    idx = 1
-    for cid in range(1, k_mod + 1):
-        members = [genes[j] for j in range(len(genes)) if cl[j] == cid]
-        if len(members) >= min_genes:
-            modules[f"MC{idx}"] = sorted(members)
-            idx += 1
-    return modules
+    return _bounded_cluster_modules(
+        genes, dist, n_modules, min_genes, max_cluster_size, prefix="MC", linkage_method="complete"
+    )
 
 
 def load_gmt(path) -> dict[str, set[str]]:
@@ -213,7 +256,7 @@ def annotate_modules(
         for term, genes in reference_sets.items()
         if len(genes & univ) >= 3
     }
-    rows = []
+    all_rows = []
     for mod, mgenes in modules.items():
         mset = set(mgenes) & univ
         if not mset:
@@ -221,10 +264,8 @@ def annotate_modules(
         m_size = len(mset)
         for term, tset in ref_filtered.items():
             ov = mset & tset
-            if len(ov) < min_overlap:
-                continue
             p = float(hypergeom.sf(len(ov) - 1, N, len(tset), m_size))
-            rows.append(
+            all_rows.append(
                 (
                     mod,
                     m_size,
@@ -236,7 +277,7 @@ def annotate_modules(
                     ";".join(sorted(ov)[:12]),
                 )
             )
-    if not rows:
+    if not all_rows:
         return pd.DataFrame(
             columns=[
                 "module", "module_size", "term", "term_size",
@@ -244,12 +285,17 @@ def annotate_modules(
             ]
         )
     df = pd.DataFrame(
-        rows,
+        all_rows,
         columns=[
             "module", "module_size", "term", "term_size",
             "overlap", "gene_ratio", "p", "overlap_genes",
         ],
     )
+    # Global BH FDR over the FULL module x reference-term test grid, including
+    # zero/one-gene overlaps (never conditioned on overlap >= min_overlap).
     df["q"] = false_discovery_control(df["p"].to_numpy(float), method="bh")
+    df = df[df["overlap"] >= min_overlap]
+    if df.empty:
+        return df.reset_index(drop=True)
     df = df.sort_values(["module", "q", "p"]).groupby("module", sort=False).head(top_n)
     return df.reset_index(drop=True)

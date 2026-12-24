@@ -43,6 +43,27 @@ from . import __version__
 from .core import AXES, splits
 
 
+_DEFAULT_FEATURE_PREFIXES = ("module__", "sclust__", "mclust__", "gene__")
+_NON_GENE_COLUMNS = {
+    "id",
+    "study",
+    "target",
+    "assay",
+    "tissue",
+    "endpoint",
+    "label_source",
+    "predict_day",
+    "outcome_day",
+    "assay_platform",
+    "vaccine_platform",
+    "virus",
+    "visit",
+    "timepoint",
+    "anchor",
+    "response",
+}
+
+
 def make_response_labels(
     pre_titre: pd.Series,
     post_titre: pd.Series,
@@ -184,6 +205,157 @@ def _core_predict(xtr, ytr, xte, task: str, seed: int = 42) -> np.ndarray:
     return 0.5 * (p1 + p2)
 
 
+def _make_prep():
+    """Return the leakage-guarded preprocessing pipeline used on raw feature matrices."""
+    return make_pipeline(
+        SimpleImputer(strategy="median", keep_empty_features=True),
+        VarianceThreshold(),
+        StandardScaler(),
+    )
+
+
+def _normalize_locked_gene_sets(
+    locked_gene_sets: dict[str, list[str]] | None,
+    feature_prefixes: tuple[str, ...],
+    existing_columns: set[str],
+) -> dict[str, list[str]]:
+    """Normalize locked gene-set keys so they match VaxScope feature columns."""
+    normalized: dict[str, list[str]] = {}
+    for key, members in (locked_gene_sets or {}).items():
+        members = sorted({str(g) for g in members if str(g)})
+        if not members:
+            continue
+        if key in existing_columns or any(key.startswith(p) for p in feature_prefixes):
+            normalized[key] = members
+            continue
+        prefixed = next(
+            (f"{pref}{key}" for pref in feature_prefixes if f"{pref}{key}" in existing_columns),
+            None,
+        )
+        normalized[prefixed or f"{feature_prefixes[0]}{key}"] = members
+    return normalized
+
+
+def _augment_with_locked_gene_sets(
+    frame: pd.DataFrame,
+    locked_gene_sets: dict[str, list[str]] | None,
+    feature_prefixes: tuple[str, ...],
+    min_genes: int = 5,
+    min_coverage: float = 0.6,
+) -> pd.DataFrame:
+    """Score locked gene sets from raw gene columns when feature columns are absent.
+
+    Raw gene expression columns are rank-normalized within each sample (0-1
+    percentile ranks, matching Tier-1/Tier-2/Tier-3 scoring), and each locked
+    gene set is scored as the mean member rank. Existing prefixed feature
+    columns are used directly and take precedence over raw-gene scoring.
+    """
+    if not locked_gene_sets:
+        return frame
+    missing = {k: v for k, v in locked_gene_sets.items() if k not in frame.columns}
+    if not missing:
+        return frame
+    out = frame.copy()
+    prefixed = tuple(feature_prefixes) + ("clinical__", "cell__", "ref__")
+    candidate_cols = []
+    for c in out.columns:
+        if c in _NON_GENE_COLUMNS or c.startswith(prefixed):
+            continue
+        if pd.to_numeric(out[c], errors="coerce").notna().any():
+            candidate_cols.append(c)
+    if not candidate_cols:
+        return out
+    rank_mat = out[candidate_cols].apply(pd.to_numeric, errors="coerce").rank(axis=1, pct=True)
+    for feat, members in missing.items():
+        keep = [g for g in members if g in rank_mat.columns]
+        coverage = len(keep) / max(1, len(members))
+        if len(keep) >= min_genes and coverage >= min_coverage:
+            out[feat] = rank_mat[keep].mean(axis=1)
+    return out
+
+
+def _inner_split_indices(
+    y_fit: np.ndarray,
+    task: str,
+    seed: int,
+    inner_groups: np.ndarray | None,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Construct inner CV splits on the outer training fold only."""
+    n_rows = len(y_fit)
+    if inner_groups is not None and len(inner_groups) == n_rows and len(np.unique(inner_groups)) >= 3:
+        return [
+            (np.where(inner_groups != g)[0], np.where(inner_groups == g)[0])
+            for g in np.unique(inner_groups)
+        ]
+    if task == "classification":
+        min_c = int(np.bincount(y_fit.astype(int)).min())
+        n_sp = max(2, min(3, min_c, n_rows // 2))
+        if min_c >= 2 and n_rows >= n_sp:
+            return list(
+                StratifiedKFold(n_sp, shuffle=True, random_state=seed).split(
+                    np.zeros(n_rows), y_fit.astype(int)
+                )
+            )
+    n_sp = max(2, min(3, n_rows // 2)) if n_rows >= 4 else 2
+    n_sp = min(n_sp, n_rows)
+    return list(KFold(n_sp, shuffle=True, random_state=seed).split(np.zeros(n_rows)))
+
+
+def _inner_cv_losses(
+    xtr: np.ndarray,
+    y_fit: np.ndarray,
+    task: str,
+    k: int,
+    seed: int,
+    pool: dict,
+    inner_groups: np.ndarray | None,
+) -> dict[str, float]:
+    """Evaluate each learner inside outer training data with inner-CV-only screening.
+
+    For every inner split we refit median imputation, variance pruning, scaling,
+    and SelectKBest on the inner training portion only, then score the inner
+    validation portion. This removes inner-loop feature-selection leakage.
+    """
+    score_fn = f_classif if task == "classification" else f_regression
+    inner_splits = _inner_split_indices(y_fit, task, seed, inner_groups)
+    inner_losses: dict[str, list[float]] = {name: [] for name in pool}
+    for itr, iva in inner_splits:
+        if len(itr) == 0 or len(iva) == 0:
+            continue
+        if task == "classification" and np.unique(y_fit[itr]).size < 2:
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            prep_in = _make_prep()
+            tr_in = prep_in.fit_transform(xtr[itr])
+            va_in = prep_in.transform(xtr[iva])
+            if tr_in.shape[1] == 0:
+                for name in pool:
+                    p_in = np.full(len(iva), float(y_fit[itr].mean()))
+                    err = (
+                        float(np.mean((y_fit[iva] - p_in) ** 2))
+                        if task == "classification"
+                        else float(np.mean(np.abs(y_fit[iva] - p_in)))
+                    )
+                    inner_losses[name].append(err)
+                continue
+            sel_in = SelectKBest(score_fn, k=min(k, tr_in.shape[1])).fit(tr_in, y_fit[itr])
+            xin = sel_in.transform(tr_in)
+            xv_in = sel_in.transform(va_in)
+            for name, est in pool.items():
+                p_in = _fit_predict_one(est, xin, y_fit[itr], xv_in, task)
+                err = (
+                    float(np.mean((y_fit[iva] - p_in) ** 2))
+                    if task == "classification"
+                    else float(np.mean(np.abs(y_fit[iva] - p_in)))
+                )
+                inner_losses[name].append(err)
+    return {
+        name: (float(np.mean(vals)) if vals else np.inf)
+        for name, vals in inner_losses.items()
+    }
+
+
 def fit_predict_engines(
     xtr: np.ndarray,
     ytr: np.ndarray,
@@ -205,11 +377,7 @@ def fit_predict_engines(
         y_fit = ytr
         offset = np.zeros(len(xte), dtype=float)
 
-    prep = make_pipeline(
-        SimpleImputer(strategy="median", keep_empty_features=True),
-        VarianceThreshold(),
-        StandardScaler(),
-    )
+    prep = _make_prep()
     tr_x = prep.fit_transform(xtr)
     te_x = prep.transform(xte)
     if tr_x.shape[1] == 0:
@@ -227,34 +395,8 @@ def fit_predict_engines(
     pool_all = learner_pool(task, seed=seed)
     pool = {name: pool_all[name] for name in (learners or list(pool_all.keys())) if name in pool_all}
 
-    # Inner CV for Best learner selection (strictly inside training fold)
-    if inner_groups is not None and len(np.unique(inner_groups)) >= 3:
-        inner_splits = [
-            (np.where(inner_groups != g)[0], np.where(inner_groups == g)[0])
-            for g in np.unique(inner_groups)
-        ]
-    else:
-        if task == "classification":
-            min_c = int(np.bincount(y_fit.astype(int)).min())
-            n_sp = max(2, min(3, min_c))
-            inner_splits = list(StratifiedKFold(n_sp, shuffle=True, random_state=seed).split(xt, y_fit.astype(int)))
-        else:
-            n_sp = max(2, min(3, len(y_fit) // 3))
-            inner_splits = list(KFold(n_sp, shuffle=True, random_state=seed).split(xt))
-
-    inner_losses: dict[str, list[float]] = {name: [] for name in pool}
-    for itr, iva in inner_splits:
-        if task == "classification" and np.unique(y_fit[itr]).size < 2:
-            continue
-        for name, est in pool.items():
-            p_in = _fit_predict_one(est, xt[itr], y_fit[itr], xt[iva], task)
-            err = float(np.mean((y_fit[iva] - p_in) ** 2)) if task == "classification" else float(np.mean(np.abs(y_fit[iva] - p_in)))
-            inner_losses[name].append(err)
-
-    mean_inner = {
-        name: (float(np.mean(vals)) if vals else np.inf)
-        for name, vals in inner_losses.items()
-    }
+    # Inner CV for Best learner selection (strictly inside training fold; prep/SelectKBest refit per inner split)
+    mean_inner = _inner_cv_losses(xtr, y_fit, task, k, seed, pool, inner_groups)
     best_name = min(mean_inner, key=mean_inner.get)
 
     preds: dict[str, np.ndarray] = {}
@@ -320,8 +462,22 @@ def fit_bundle(
     use_clinical: bool = False,
     feature_prefixes: tuple[str, ...] = ("module__", "sclust__", "mclust__", "gene__"),
     locked_gene_sets: dict[str, list[str]] | None = None,
+    inner_groups: np.ndarray | None = None,
+    locked_gene_set_min_genes: int = 5,
+    locked_gene_set_min_coverage: float = 0.6,
 ) -> dict:
     """Fit a locked portable VaxScope model bundle for cohort or single-subject (n=1) inference."""
+    locked_norm = _normalize_locked_gene_sets(
+        locked_gene_sets, feature_prefixes, set(frame.columns)
+    )
+    if locked_norm:
+        frame = _augment_with_locked_gene_sets(
+            frame,
+            locked_norm,
+            feature_prefixes,
+            min_genes=locked_gene_set_min_genes,
+            min_coverage=locked_gene_set_min_coverage,
+        )
     rna_cols = sorted(c for c in frame.columns if c.startswith(feature_prefixes))
     clin_cols = sorted(c for c in frame.columns if c.startswith("clinical__")) if use_clinical else []
     cols = clin_cols + rna_cols
@@ -332,11 +488,7 @@ def fit_bundle(
     anchor_tr = frame[anchor_col].to_numpy(float) if (anchor_col and task == "regression") else None
     y_fit = (y - anchor_tr) if anchor_tr is not None else y
 
-    prep = make_pipeline(
-        SimpleImputer(strategy="median", keep_empty_features=True),
-        VarianceThreshold(),
-        StandardScaler(),
-    )
+    prep = _make_prep()
     tr_x = prep.fit_transform(x)
     score_fn = f_classif if task == "classification" else f_regression
     with warnings.catch_warnings():
@@ -348,6 +500,8 @@ def fit_bundle(
 
     pool = learner_pool(task, seed=seed)
     fitted = {}
+    best_name: str | None = None
+    mean_inner: dict[str, float] = {}
     with threadpool_limits(limits=1):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -362,6 +516,8 @@ def fit_bundle(
                     n_estimators=32, min_samples_leaf=5, random_state=seed, n_jobs=1
                 ).fit(xt, y_fit)
             if mode in ("best", "consensus", "all"):
+                mean_inner = _inner_cv_losses(x, y_fit, task, k, seed, pool, inner_groups)
+                best_name = min(mean_inner, key=mean_inner.get)
                 for name, est in pool.items():
                     fitted[name] = clone(est).fit(xt, y_fit)
 
@@ -376,7 +532,12 @@ def fit_bundle(
         "prep": prep,
         "selector": sel,
         "models": fitted,
-        "locked_gene_sets": locked_gene_sets or {},
+        "best_name": best_name,
+        "inner_cv_loss": mean_inner,
+        "feature_prefixes": list(feature_prefixes),
+        "locked_gene_sets": locked_norm,
+        "locked_gene_set_min_genes": int(locked_gene_set_min_genes),
+        "locked_gene_set_min_coverage": float(locked_gene_set_min_coverage),
         "train_n": int(len(frame)),
         "train_target_mean": float(y.mean()),
     }
@@ -384,15 +545,32 @@ def fit_bundle(
 
 def predict_bundle(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
     """Score either a single subject (n=1) or a cohort using a locked VaxScope bundle."""
+    feature_prefixes = tuple(
+        bundle.get(
+            "feature_prefixes",
+            ["module__", "sclust__", "mclust__", "gene__"],
+        )
+    )
+    frame_work = _augment_with_locked_gene_sets(
+        frame,
+        bundle.get("locked_gene_sets") or {},
+        feature_prefixes,
+        min_genes=int(bundle.get("locked_gene_set_min_genes", 5)),
+        min_coverage=float(bundle.get("locked_gene_set_min_coverage", 0.6)),
+    )
     cols = bundle["input_columns"]
-    x_df = pd.DataFrame(index=frame.index)
+    x_df = pd.DataFrame(index=frame_work.index)
     for c in cols:
-        x_df[c] = pd.to_numeric(frame[c], errors="coerce") if c in frame.columns else np.nan
+        x_df[c] = pd.to_numeric(frame_work[c], errors="coerce") if c in frame_work.columns else np.nan
     x = x_df.to_numpy(float)
     xt = bundle["selector"].transform(bundle["prep"].transform(x))
     task = bundle["task"]
     anchor_col = bundle.get("anchor_col")
-    offset = frame[anchor_col].to_numpy(float) if (anchor_col and task == "regression" and anchor_col in frame.columns) else np.zeros(len(frame))
+    offset = (
+        frame_work[anchor_col].to_numpy(float)
+        if (anchor_col and task == "regression" and anchor_col in frame_work.columns)
+        else np.zeros(len(frame_work))
+    )
 
     def _p(m):
         return m.predict_proba(xt)[:, 1] if task == "classification" else m.predict(xt)
@@ -401,7 +579,9 @@ def predict_bundle(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
     core_p = 0.5 * (_p(models["core_lin"]) + _p(models["core_et"])) + offset
     out = pd.DataFrame(
         {
-            "id": frame["id"].astype(str).values if "id" in frame.columns else np.arange(len(frame)).astype(str),
+            "id": frame_work["id"].astype(str).values
+            if "id" in frame_work.columns
+            else np.arange(len(frame_work)).astype(str),
             "core": core_p,
         }
     )
@@ -418,6 +598,9 @@ def predict_bundle(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
             out["consensus"] = np.median(stacked, axis=0)
     elif task == "classification":
         out["predicted_class"] = np.where(out["core"] >= 0.5, "High", "Low")
+    best_name = bundle.get("best_name")
+    if best_name and best_name in models:
+        out["best"] = _p(models[best_name]) + offset
     return out
 
 
@@ -428,15 +611,37 @@ def save_bundle(bundle: dict, path: Path):
     meta = {
         k: v
         for k, v in bundle.items()
-        if k not in ("prep", "selector", "models", "locked_gene_sets")
+        if k not in ("prep", "selector", "models", "locked_gene_sets", "inner_cv_loss")
+    }
+    meta["inner_cv_loss"] = {
+        str(k): (float(v) if np.isfinite(v) else None)
+        for k, v in (bundle.get("inner_cv_loss") or {}).items()
     }
     meta["n_locked_gene_sets"] = len(bundle.get("locked_gene_sets", {}))
+    meta["locked_gene_set_keys"] = sorted(bundle.get("locked_gene_sets", {}))
     path.with_suffix(".json").write_text(json.dumps(meta, indent=2))
 
 
 def load_bundle(path: Path) -> dict:
     with open(path, "rb") as fh:
         return pickle.load(fh)
+
+
+def load_gene_sets_file(path: Path) -> dict[str, list[str]]:
+    """Load locked gene sets from JSON (feature -> list) or CSV (feature,genes)."""
+    path = Path(path)
+    if path.suffix.lower() == ".json":
+        payload = json.loads(path.read_text())
+        if not isinstance(payload, dict):
+            raise ValueError("Gene-set JSON must map feature names to lists of genes")
+        return {str(k): [str(g) for g in v] for k, v in payload.items()}
+    df = pd.read_csv(path)
+    if not {"feature", "genes"} <= set(df.columns):
+        raise ValueError("Gene-set CSV requires columns: feature,genes (genes separated by ';')")
+    return {
+        str(r.feature): [g.strip() for g in str(r.genes).split(";") if g.strip()]
+        for r in df.itertuples(index=False)
+    }
 
 
 def register(commands):
@@ -449,6 +654,12 @@ def register(commands):
     p_fit.add_argument("--seed", type=int, default=42)
     p_fit.add_argument("--anchor", default=None)
     p_fit.add_argument("--use-clinical", action="store_true")
+    p_fit.add_argument(
+        "--gene-sets",
+        type=Path,
+        default=None,
+        help="Optional JSON/CSV locked gene-set mapping (feature -> member genes) for raw-gene scoring",
+    )
 
     p_pred = commands.add_parser("predict", help="Predict single subject (n=1) or cohort from locked bundle")
     p_pred.add_argument("csv")
@@ -459,6 +670,7 @@ def register(commands):
 def run_cli(args, read_fn):
     if args.cmd == "fit":
         df = read_fn(args.csv)
+        locked = load_gene_sets_file(args.gene_sets) if getattr(args, "gene_sets", None) else None
         bundle = fit_bundle(
             df,
             task=args.task,
@@ -467,6 +679,8 @@ def run_cli(args, read_fn):
             mode=args.mode,
             anchor_col=args.anchor,
             use_clinical=args.use_clinical,
+            locked_gene_sets=locked,
+            inner_groups=df["study"].astype(str).to_numpy() if "study" in df.columns else None,
         )
         save_bundle(bundle, args.out / "vaxscope_model.pkl")
         print(

@@ -11,20 +11,21 @@
 **Version 0.5.0** requires Python 3.10 or newer. All worked examples below generate synthetic inputs locally — no patient data, pretrained clinical weights, GPU, or server account is required. VaxScope is a research evaluation framework and does not provide individual clinical advice.
 
 <p align="center">
-  <img src="docs/images/fig1_architecture.png" alt="VaxScope v0.5.0 unified architecture" width="96%">
+  <img src="docs/images/flowchart.png" alt="VaxScope v0.5.0 workflow flowchart" width="96%">
 </p>
 
 ---
 
 ## Key capabilities in v0.5.0
 
-- **End-to-end ingestion (`vaxscope prep`)**: Converts raw FASTQ sample sheets (`fastp` + `salmon` or `STAR`/`featureCounts`, with `--dry-run` shell plan export) or gene-by-sample count/TPM matrices (`--counts`) directly into CPM-normalized, within-sample rank-encoded modeling tables.
-- **Three-tier immunological module engineering (`vaxscope.modules`)**: Combines **Tier 1** prior Blood Transcription Modules (`module__*`), **Tier 2** fold-locked single-sample unsupervised clusters (`sclust__SC*`), and **Tier 3** fold-locked multi-sample co-expression modules (`mclust__MC*`), paired with automated hypergeometric GO/Reactome/BTM functional annotation with global Benjamini–Hochberg FDR correction (`annotate_modules`).
+- **End-to-end ingestion (`vaxscope prep`)**: Runs `fastp` + `Salmon` or `STAR`/`featureCounts` (paired-end `-p --countReadPairs` enabled), parses the resulting `quant.sf` (optionally aggregated through `--tx2gene`) or `featureCounts.txt` files, filters low-expression genes (`<1 CPM`), and produces CPM-normalized, within-sample rank-encoded modeling tables. Precomputed count/TPM matrices are supported via `--counts`, and `--dry-run` still exports an auditable shell plan.
+- **Three-tier immunological module engineering (`vaxscope.modules`)**: Combines **Tier 1** prior Blood Transcription Modules (`module__*`), **Tier 2** fold-locked single-sample unsupervised clusters (`sclust__SC*`), and **Tier 3** fold-locked multi-sample co-expression modules (`mclust__MC*`). Clustering uses complete linkage with an explicit per-module size cap (`max_cluster_size=150`) and low-expression/low-rank gene filtering; annotation applies global Benjamini–Hochberg FDR correction across the **full** module × term test grid (`annotate_modules`).
 - **Multi-task & multi-engine modeling (`vaxscope.engine`, `fit`, `predict`, `rna`, `fast`, `benchmark`)**:
   - **Track 1 — `VaxScope Core`**: Sub-second 50/50 ensemble of L2-regularized linear (`LogisticRegression`/`Ridge`) and 32 randomized trees (`ExtraTrees`), achieving the unique Pareto optimum across 10 published ML/AutoML tools.
   - **Track 2 — 7-Family Engine (`best` & `consensus`)**: Nested inner-CV model selection (`best`) and 7-family probability/median aggregation with majority voting (`consensus`) across linear, discriminant, Bayes, tree, boosting, and neural families.
-  - **Track 3 — Multi-horizon & `n = 1` deployment**: Supports 3-tier High/Low responder classification (High $\ge 4\times$, Low $< 2\times$, excluding $2\text{–}4\times$ intermediates), continuous peak-titre regression (direct RNA-only or optional `--anchor`), long-term durability modeling, and zero-refit single-subject (`n = 1`) inference from locked `.pkl` bundles (`~50 ms/subject`).
-- **Strict leakage guards**: Enforces study-, assay-platform-, vaccine-platform-, and virus-level grouped holdout (`--axis`), fitting imputation, scaling, unsupervised clustering, and Top-$k$ $F$-statistic selection strictly inside training folds.
+  - **Track 3 — Multi-horizon & `n = 1` deployment**: Supports 3-tier High/Low responder classification (High $\ge 4\times$, Low $< 2\times$, excluding $2\text{–}4\times$ intermediates), continuous peak-titre regression (direct RNA-only or optional `--anchor`), long-term durability modeling, and zero-refit single-subject (`n = 1`) inference from locked `.pkl` bundles (`~44 ms/subject` on pre-scored features; raw-gene locked-set scoring ranks ~15k genes on the fly in ~4.1 s).
+- **Strict leakage guards**: Enforces study-, assay-platform-, vaccine-platform-, and virus-level grouped holdout (`--axis`), fitting imputation, scaling, unsupervised clustering, and Top-$k$ $F$-statistic selection strictly inside training folds—including refitting preprocessing and `SelectKBest` inside every inner-CV split for `best` model selection. Backward-elimination ablations are nested strictly inside outer training folds with matched random-5-module null controls.
+- **Locked `n = 1` bundles with raw-gene scoring**: `fit_bundle` can persist `best_name` and locked gene sets; `predict_bundle` accepts either pre-scored feature tables or raw gene expression, ranking genes within each sample and scoring the locked gene sets on the fly.
 - **Independent multi-omics audit (`vaxscope omics`, `evidence`)**: Separate exploratory workflows for paired differential contrasts, directional gene-set enrichment, multi-layer gene concordance, bigWig browser tracks, strand-oriented TSS accessibility profiles, and `.hic` contact matrices without retraining predictive models.
 
 ---
@@ -68,30 +69,35 @@ python -m pip install ".[omics]"
 Run the unified v0.5.0 synthetic walkthrough (count-matrix `prep` + FASTQ dry-run plan $\rightarrow$ 3-tier modules & BH-FDR annotation $\rightarrow$ 6-study LOSO classification & direct/anchored regression across `core`/`best`/`consensus` $\rightarrow$ locked `n = 1` subject prediction):
 
 ```bash
-python examples/unified_v05_demo.py --out results/v05_demo --plot results/v05_demo/summary.png
+python examples/unified_v05_demo.py --out results/v05_demo \
+  --plot results/v05_demo/summary.png \
+  --samples-plot results/v05_demo/samples.png
 ```
 
-Omit `--plot` on base-only installations without Matplotlib. Actual output from running `examples/unified_v05_demo.py` (seed 42, synthetic 6-study paired D0/D7 count cohort, $n = 144$ participants $\times$ 160 genes):
+Omit `--plot` / `--samples-plot` on base-only installations without Matplotlib. Actual output from running `examples/unified_v05_demo.py` (seed 42, synthetic 6-study paired D0/D7 count cohort, $n = 144$ participants $\times$ 160 genes):
 
 ```text
 1. Prep: 144 participants x 160 genes; Tier-1 BTM pass: 10/10; FASTQ dry-run cmds (3 subjects): 12
 2. 3-Tier Labels (>=4x High / <2x Low): High=53, Low=54, Excluded 2-4x=37 (evaluable=True)
-3. Top Tier-3 Module Annotation: MC2 -> GO:Type_I_Interferon_Signaling (overlap=12/12, BH q=2.127e-15)
+3. Top Tier-3 Module Annotation: MC2 -> GO:Type_I_Interferon_Signaling (overlap=12/12, BH q=1.158e-14)
 6. Locked Single-Subject (n=1) Inference (S6_P01, true=High):
-   Core P(High)=0.6636 | Consensus P(High)=0.6970 | Votes=6/7 | Class=High | Latency=100.1 ms
+   Core P(High)=0.6529 | Consensus P(High)=0.7982 | Votes=7/7 | Class=High | Latency=17.3 ms
 ```
 
 | Task & Mode | Model | AUROC ↑ | Brier ↓ | MAE ↓ (log₂ HAI) | Spearman $\rho$ ↑ |
 |---|---|---:|---:|---:|---:|
 | RNA-only High/Low LOSO | `baseline` | 0.5000 | 0.2535 | — | — |
-| RNA-only High/Low LOSO | `core` | **0.9772** | 0.0561 | — | — |
-| RNA-only High/Low LOSO | `best` (7-family) | 0.9694 | 0.0687 | — | — |
-| RNA-only High/Low LOSO | `consensus` (7-family) | 0.9755 | **0.0547** | — | — |
-| Peak Regression (Direct) | `baseline` / `core` | — | — | 1.3756 / **1.0216** | — / **0.6268** |
-| Peak Regression (`--anchor`) | `baseline` / `core` / `consensus` | — | — | 1.0441 / 0.4830 / **0.4740** | 0.6406 / 0.9097 / **0.9132** |
+| RNA-only High/Low LOSO | `core` | **0.9866** | 0.0520 | — | — |
+| RNA-only High/Low LOSO | `best` (7-family) | 0.9761 | 0.0535 | — | — |
+| RNA-only High/Low LOSO | `consensus` (7-family) | **0.9892** | **0.0474** | — | — |
+| Peak Regression (Direct) | `baseline` / `core` | — | — | 1.3756 / **1.0237** | — / **0.6188** |
+| Peak Regression (`--anchor`) | `baseline` / `core` / `consensus` | — | — | 1.0441 / 0.4906 / **0.4824** | 0.6406 / 0.9100 / **0.9100** |
 
 <p align="center">
-  <img src="docs/images/demo_v05_summary.png" alt="VaxScope v0.5.0 synthetic end-to-end demo output" width="96%">
+  <img src="docs/images/example_demo_summary.png" alt="VaxScope v0.5.0 synthetic end-to-end demo output" width="96%">
+</p>
+<p align="center">
+  <img src="docs/images/example_sample_predictions.png" alt="Example-sample predictions and single-subject latency from a locked VaxScope bundle" width="96%">
 </p>
 
 > **Note**: Synthetic demo metrics verify the installation and pipeline integrity only and carry no biological interpretation.
@@ -104,9 +110,9 @@ Every command requires a fresh or empty `--out` directory to protect existing ou
 
 | Subcommand | Purpose | Key user-selectable options |
 |---|---|---|
-| `vaxscope prep` | FASTQ (`fastp` + `salmon`/`STAR`) or gene-by-sample count matrix $\rightarrow$ rank-encoded modeling table | `--samples`, `--counts`, `--quantifier {salmon,star}`, `--index`, `--gtf`, `--modules`, `--baseline-visit D0`, `--followup-visit D7`, `--min-coverage 0.6`, `--threads 4`, `--dry-run` |
+| `vaxscope prep` | FASTQ (`fastp` + `salmon`/`STAR`) or gene-by-sample count matrix $\rightarrow$ parsed `quant.sf`/`featureCounts.txt` $\rightarrow$ CPM-normalized, rank-encoded modeling table | `--samples`, `--counts`, `--quantifier {salmon,star}`, `--tx2gene`, `--index`, `--gtf`, `--modules`, `--baseline-visit D0`, `--followup-visit D7`, `--min-cpm 1.0`, `--min-samples 1`, `--min-coverage 0.6`, `--threads 4`, `--dry-run` |
 | `vaxscope score` | Within-sample percentile-rank or paired $\Delta$-rank BTM module scoring | `--followup`, `--baseline` (optional), `--modules`, `--min-coverage 0.6` |
-| `vaxscope fit` | Fit and save a locked portable `.pkl` + `.json` bundle (automatically consumes `module__*`, `sclust__*`, `mclust__*`, `gene__*`) | `--task {classification,regression}`, `--mode {core,best,consensus,all}`, `--k 10`, `--seed 42`, `--anchor <col>` (optional), `--use-clinical` (optional `clinical__*`) |
+| `vaxscope fit` | Fit and save a locked portable `.pkl` + `.json` bundle (automatically consumes `module__*`, `sclust__*`, `mclust__*`, `gene__*`; optional locked gene sets enable raw-gene `n = 1` scoring) | `--task {classification,regression}`, `--mode {core,best,consensus,all}`, `--gene-sets <json/csv>`, `--k 10`, `--seed 42`, `--anchor <col>` (optional), `--use-clinical` (optional `clinical__*`) |
 | `vaxscope predict` | Zero-refit cohort or single-subject (`n = 1`) prediction from a locked bundle | `--model <vaxscope_model.pkl>`, `--out` |
 | `vaxscope rna` | RNA-only continuous titre prediction (grouped holdout or within-study repeated CV) | `--axis {study,assay_platform,vaccine_platform,virus,within}`, `--folds 5`, `--repeats 1`, `--k 10`, `--seed 42` |
 | `vaxscope fast` | Decoupled dual-view clinical + RNA benchmark (compat mode) | `--task {classification,regression}`, `--axis`, `--anchor <col>`, `--linear-only`, `--k 10`, `--seed 42` |
@@ -206,11 +212,7 @@ Across 9 influenza microarray cohorts ($n = 246$, 4 platforms), 7 independent bu
 | **9-Study Anchored Titre Regression** | 9 ImmPort TIV cohorts ($n = 246$, H1/H3/B) | 9-study LOSO MAE (`--anchor`, log₂ HAI) | **1.4615** (19/27 folds vs clinical, $P = 0.021$; 23/27 vs unanchored, $P = 0.0011$) |
 | **Pan-Vaccine Durability** | 6 vaccines ($n = 145$: RTS,S, MPSV4, H5N1, BNT162b2, Flu CHI, Flu D7) | Leave-one-cohort-out (LOCO) AUROC | **Mean 0.719** vs RandomForest 0.643 (RTS,S **0.971**, MPSV4 **0.833**, H5N1 **0.824**) |
 | **1-Year MMR RNA-seq Durability** | Priorix MMR whole-blood 3′mRNA-seq ($n = 39$, D365) | Held-out D365 IgG regression ($\rho$) | Measles **$\rho = 0.75$**, Mumps **$\rho = 0.73$**, Rubella **$\rho = 0.85$** |
-| **Locked `n = 1` Inference Audit** | Held-out TIV/LAIV & cohort projection ($n = 25$ single-subject runs) | Zero-refit `predict_bundle` latency | **~50 ms/subject** (median 50.6 ms) |
-
-<p align="center">
-  <img src="docs/images/fig4_dual_axis.png" alt="Dual-axis dissociation between peak antibody titres and long-term durability" width="96%">
-</p>
+| **Locked `n = 1` Inference Audit** | Held-out TIV/LAIV & cohort projection ($n = 25$ single-subject runs) | Zero-refit `predict_bundle` latency | **~44 ms/subject** pre-scored (median 44.3 ms); **4.14 s** raw-gene locked-set scoring |
 
 ---
 
@@ -221,20 +223,24 @@ Audited on identical 9-study leave-one-study-out splits (single-threaded CPU med
 | Benchmark Track | Workflow | Mean Loss (↓) | Median 9-Fold Wall Time | Speedup of VaxScope Core | Pareto Status |
 |---|---|---:|---:|---:|---|
 | **RNA-only High/Low Cls (rerun)** | **VaxScope Core** | **0.2399** (Brier) | **0.26 s** | **1.0×** | **Unique Pareto optimum (dominates 10/10)** |
-| RNA-only High/Low Cls (rerun) | XGBoost | 0.2449 | 8.74 s | 33.7× | Dominated by Core |
-| RNA-only High/Low Cls (rerun) | glmnet (ENet/Logit) | 0.2449 | 2.50 s | 9.6× | Dominated by Core |
-| RNA-only High/Low Cls (rerun) | PLS (mixOmics) | 0.2453 | 0.40 s | 1.6× | Dominated by Core |
-| RNA-only High/Low Cls (rerun) | AutoML-7 (SIMON) | 0.2481 | 31.20 s | **120.2×** | Dominated by Core |
-| RNA-only High/Low Cls (rerun) | RandomForest | 0.2482 | 52.27 s | **201.3×** | Dominated by Core |
-| RNA-only High/Low Cls (rerun) | MLP | 0.2451 | 69.14 s | **266.3×** | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | glmnet (ENet/Logit) | 0.2417 | 2.76 s | 10.7× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | AutoML-7 (SIMON; ≡ VaxScope_Best) | 0.2432 | 29.87 s | **115.4×** | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | XGBoost | 0.2468 | 9.43 s | 36.4× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | MLP | 0.2474 | 71.60 s | **276.7×** | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | Prevalence baseline | 0.2481 | 0.001 s | — | Reference |
+| RNA-only High/Low Cls (rerun) | GBM | 0.2486 | 28.11 s | 108.6× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | LightGBM | 0.2496 | 4.95 s | 19.1× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | PLS (mixOmics) | 0.2500 | 2.87 s | 11.1× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | RandomForest | 0.2505 | 54.33 s | **209.9×** | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | SVM (RBF) | 0.2521 | 4.31 s | 16.6× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | VaxScope Consensus | 0.2569 | 4.62 s | 17.9× | Dominated by Core |
+| RNA-only High/Low Cls (rerun) | CART | 0.2724 | 1.16 s | 4.5× | Dominated by Core |
 | **Anchored Titre Reg (`--anchor`)** | **VaxScope** | **1.4615** (MAE) | **0.45 s** | **1.0×** | **Pareto-optimal (dominates 9/10)** |
 | Anchored Titre Reg (`--anchor`) | randomForest | 1.5325 | 17.74 s | **39.4×** | Dominated by VaxScope |
 | Anchored Titre Reg (`--anchor`) | glmnet | 1.5375 | 0.22 s | 0.5× | Pareto frontier (higher MAE) |
 | Anchored Titre Reg (`--anchor`) | AutoML-7 (SIMON-style) | 1.5503 | 57.67 s | **128.2×** | Dominated by VaxScope |
 
-<p align="center">
-  <img src="docs/images/fig6_benchmark.png" alt="Software benchmark and capability comparison against 10 published tools" width="96%">
-</p>
+Paired fold-level ΔBrier vs `AutoML-7` was `+0.0010` (95% CI `[−0.0051, +0.0074]`, Wilcoxon `P = 0.92`), so the Brier advantage over the strongest AutoML/elastic-net comparators is modest rather than significant; `VaxScope Core` mean AUROC was 0.5825 (rank 8/12 ML methods), whereas `Consensus` reached AUROC 0.6093 at higher Brier (0.2569). `VaxScope_Best` and `AutoML-7 (SIMON)` share the same 7-family inner-CV search and are reported once. Paired bootstrap CIs and Wilcoxon tests are supplied in the companion study's `server_rna_cls_software_paired_stats.csv`.
 
 ---
 
@@ -276,6 +282,26 @@ To run the full test suite from the repository root:
 python -m pip install -e .
 python -m pytest -q tests/
 ```
+
+Current test status: `25 passed, 1 skipped` (the skipped test is the optional
+multi-omics browser/contact-matrix test that requires `.[omics]` extras).
+
+### Reproducibility notes
+
+- **Reference environment used for this release**: Python 3.12.2, NumPy 1.26.4,
+pandas 2.2.2, SciPy 1.12.0, scikit-learn 1.6.1, threadpoolctl 3.x;
+optional benchmark extras: LightGBM 4.x, XGBoost 2.x.
+- **Leakage controls**: outer-fold preprocessing/screening only; inner-CV
+preprocessing and `SelectKBest` are refit on each inner-training split;
+backward-elimination ablations are nested per outer training fold with matched
+random-5-module null draws; functional annotation applies global BH FDR over the
+full module × term grid.
+- **Code availability**: GitHub `https://github.com/yuleiliu2000-gif/VaxScope`
+(MIT license). An archived release DOI (Zenodo) is reserved at
+`10.5281/zenodo.XXXXXXX` and will be minted from the tagged v0.5.0 release.
+- **Data availability**: the worked examples in this repository use synthetic
+data only; public cohort accessions used in the companion manuscript are listed
+in the manuscript Reporting Summary.
 
 ## Citation & license
 

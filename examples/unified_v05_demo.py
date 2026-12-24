@@ -13,7 +13,8 @@ Demonstrates:
      (direct RNA-only and optional --anchor compatibility)
   5. Locked portable model fitting (`fit_bundle`) and single-subject (n=1)
      zero-refit prediction (`predict_bundle`) with latency measurement
-  6. Optional compact summary visualization (`--plot <path.png>`)
+  6. Optional compact summary (`--plot <path.png>`) and example-sample prediction
+     (`--samples-plot <path.png>`) visualizations
 """
 
 from __future__ import annotations
@@ -223,7 +224,60 @@ def render_summary_plot(cls_summary: pd.DataFrame, reg_summary: pd.DataFrame, n1
     plt.close(fig)
 
 
-def run_demo(out_dir: Path, plot_path: Path | None = None, seed: int = 42) -> dict:
+def render_sample_plot(sample_df: pd.DataFrame, out_png: Path):
+    """Plot individual predictions for several example held-out samples."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update({
+        "font.family": ["Arial", "DejaVu Sans"], "font.size": 8.5,
+        "axes.spines.top": False, "axes.spines.right": False,
+        "axes.edgecolor": "#5f7382", "text.color": "#162836",
+    })
+    TEAL, BLUE, ORANGE, GREY = "#007b71", "#32699c", "#c45c26", "#7a8d9b"
+    df = sample_df.sort_values("consensus_prob").reset_index(drop=True)
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.7), dpi=220, facecolor="white",
+                             gridspec_kw={"width_ratios": [1.45, 1.0]})
+    fig.subplots_adjust(left=0.09, right=0.98, top=0.80, bottom=0.24, wspace=0.30)
+
+    ax = axes[0]
+    x = np.arange(len(df))
+    ax.axhline(0.5, color=ORANGE, ls="--", lw=1.0, label="Decision threshold 0.5")
+    ax.vlines(x, 0, df["consensus_prob"], color="#cfdae2", lw=0.9, zorder=1)
+    ax.scatter(x, df["core_prob"], s=42, color=TEAL, edgecolors="white", lw=0.5, zorder=4, label="Core P(High)")
+    ax.scatter(x, df["consensus_prob"], s=42, marker="D", color=BLUE, edgecolors="white", lw=0.5, zorder=5, label="Consensus P(High)")
+    for i, r in df.iterrows():
+        marker = "High" if r["true_label"] == 1 else "Low"
+        ax.text(i, 1.035, marker, ha="center", va="bottom", fontsize=6.4, fontweight="bold",
+                color=ORANGE if marker == "High" else GREY)
+    ax.set_xticks(x, [str(s) for s in df["id"]], rotation=55, ha="right", fontsize=6.2)
+    ax.set_ylim(0, 1.13)
+    ax.set_xlabel("Example held-out samples (sorted by Consensus P(High))")
+    ax.set_ylabel("Predicted P(High responder)")
+    ax.set_title("a  Individual sample predictions (labels above: true class)", fontweight="bold", loc="left", fontsize=9.0, pad=7)
+    ax.legend(frameon=False, fontsize=6.6, loc="lower right", ncol=1)
+    ax.grid(axis="y", color="#e6edf1", lw=0.6)
+    ax.set_axisbelow(True)
+
+    ax2 = axes[1]
+    ax2.bar(x, df["latency_ms"], color=TEAL, alpha=0.85, width=0.68)
+    med = float(df["latency_ms"].median())
+    ax2.axhline(med, color=ORANGE, ls="--", lw=1.0, label=f"Median {med:.1f} ms")
+    ax2.set_xticks(x, [str(s) for s in df["id"]], rotation=55, ha="right", fontsize=6.2)
+    ax2.set_ylabel("Single-subject latency (ms)")
+    ax2.set_title("b  Zero-refit n=1 latency", fontweight="bold", loc="left", fontsize=9.0, pad=7)
+    ax2.legend(frameon=False, fontsize=6.8, loc="upper right")
+    ax2.grid(axis="y", color="#e6edf1", lw=0.6)
+    ax2.set_axisbelow(True)
+    fig.suptitle("VaxScope v0.5.0 example-sample inference from a locked portable bundle",
+                 fontsize=10.0, fontweight="bold", y=0.97, color="#142a3a")
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=220)
+    plt.close(fig)
+
+
+def run_demo(out_dir: Path, plot_path: Path | None = None, seed: int = 42, samples_plot_path: Path | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     counts_df, sheet_df, meta_df, modules_df, prior_modules, ref_pathways = generate_synthetic_cohort(seed=seed)
 
@@ -347,6 +401,25 @@ def run_demo(out_dir: Path, plot_path: Path | None = None, seed: int = 42) -> di
     n1_pred = predict_bundle(reloaded, one_row)
     n1_ms = (time.perf_counter() - t0) * 1000.0
 
+    # Score several example held-out samples one at a time (n=1) for the example-sample figure.
+    sample_rows = []
+    for sid in test_s.index[:12]:
+        one = pd.concat([test_s.loc[[sid], btm_cols], sc_te_l.loc[[sid]], mc_te_l.loc[[sid]]], axis=1).reset_index()
+        t_s = time.perf_counter()
+        p = predict_bundle(reloaded, one)
+        ms = (time.perf_counter() - t_s) * 1000.0
+        sample_rows.append({
+            "id": sid,
+            "true_label": int(test_s.loc[sid, "target_cls"]),
+            "true_target": float(test_s.loc[sid, "target_reg"]),
+            "core_prob": float(p["core"].iloc[0]),
+            "consensus_prob": float(p["consensus"].iloc[0]),
+            "predicted_class": str(p["predicted_class"].iloc[0]),
+            "latency_ms": ms,
+        })
+    sample_df = pd.DataFrame(sample_rows)
+    sample_df.to_csv(out_dir / "sample_predictions.csv", index=False)
+
     # Save tables
     cls_summary.to_csv(out_dir / "loso_classification_summary.csv")
     reg_summary.to_csv(out_dir / "loso_regression_summary.csv")
@@ -357,6 +430,8 @@ def run_demo(out_dir: Path, plot_path: Path | None = None, seed: int = 42) -> di
 
     if plot_path is not None:
         render_summary_plot(cls_summary, reg_summary, n1_pred, plot_path)
+    if samples_plot_path is not None:
+        render_sample_plot(sample_df, samples_plot_path)
 
     # Print clean structured report
     print("VaxScope v0.5.0 Synthetic End-to-End Demo")
@@ -395,9 +470,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Output directory for demo tables and bundle")
     parser.add_argument("--plot", type=Path, default=None, help="Optional PNG path for 3-panel summary figure")
+    parser.add_argument("--samples-plot", type=Path, default=None, help="Optional PNG path for example-sample predictions figure")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    run_demo(args.out, plot_path=args.plot, seed=args.seed)
+    run_demo(args.out, plot_path=args.plot, seed=args.seed, samples_plot_path=args.samples_plot)
 
 
 if __name__ == "__main__":
