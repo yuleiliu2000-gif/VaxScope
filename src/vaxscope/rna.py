@@ -9,7 +9,7 @@ from sklearn.ensemble import ExtraTreesRegressor, RandomForestRegressor
 from sklearn.feature_selection import SelectKBest, VarianceThreshold, f_regression
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.metrics import mean_absolute_error, mean_squared_error, roc_auc_score
 from sklearn.model_selection import KFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -143,6 +143,26 @@ def evaluate(frame, axis="study", folds=5, repeats=1, k=10, seed=42):
     )
 
 
+def ranking_auc(pred, model):
+    """AUC for ranking high versus low titres from a continuous prediction.
+
+    The positive class is a titre strictly above the comparison median. Ties
+    at the median are omitted. Predictions are averaged across repeats for
+    each participant. Chance ranking has AUC 0.5.
+    """
+    rows = []
+    for _, part in pred.groupby(["id"], sort=False):
+        rows.append((part.target.iloc[0], part[model].mean()))
+    y = np.asarray([row[0] for row in rows], float)
+    score = np.asarray([row[1] for row in rows], float)
+    median = np.median(y)
+    keep = y != median
+    labels = y[keep] > median
+    if keep.sum() < 4 or np.unique(labels).size < 2 or np.unique(score[keep]).size < 2:
+        return np.nan
+    return float(roc_auc_score(labels.astype(int), score[keep]))
+
+
 def run(frame, args):
     pred, metrics, selected = evaluate(
         frame, args.axis, args.folds, args.repeats, args.k, args.seed
@@ -151,6 +171,7 @@ def run(frame, args):
     metrics.to_csv(args.out / "by_fold.csv", index=False)
     selected.to_csv(args.out / "selected.csv", index=False)
     summary = metrics.groupby("model")[["mae", "rmse"]].mean()
+    summary["ranking_auc"] = [ranking_auc(pred, model) for model in summary.index]
     summary.to_csv(args.out / "benchmark.csv")
     (args.out / "run.json").write_text(
         json.dumps({"version": __version__, **vars(args)}, default=str, indent=2)

@@ -193,7 +193,7 @@ vaxscope rna joined.csv --out held_studies
 vaxscope rna single_cohort.csv --axis within --folds 5 --repeats 5 --out internal_cv
 ```
 
-The `rna` command uses only prefixed RNA features. It estimates imputation, scaling and feature selection inside each training fold. It compares its fixed ridge–ExtraTrees average with a fold-mean predictor, ridge with all RNA features, ridge with selected features and a forest on the same selected features. Outputs include fold metrics, out-of-fold predictions and selected features. `--axis within` estimates internal validation for one study. A study holdout tests transfer to another study. The optional `omics` command uses independent processed molecular data.
+The `rna` command uses only prefixed RNA features. It estimates imputation, scaling and feature selection inside each training fold. It compares its fixed ridge–ExtraTrees average with a fold-mean predictor, ridge with all RNA features, ridge with selected features and a forest on the same selected features. Outputs include fold metrics, out-of-fold predictions and selected features. `benchmark.csv` also reports `ranking_auc`: the area under the ROC curve for separating titres above the median from titres below it, using the continuous prediction as the score. Ties at the median are omitted, and repeated predictions are averaged by participant. Chance ranking is 0.5. This is a ranking summary of the continuous model, not a separately trained classifier. `--axis within` estimates internal validation for one study. A study holdout tests transfer to another study. The optional `omics` command uses independent processed molecular data.
 
 ## Research context
 

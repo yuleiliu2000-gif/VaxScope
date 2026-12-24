@@ -33,4 +33,4 @@ See [Omics](Omics.md) for paired contrasts, BH adjustment, directional enrichmen
 
 ## 8. RNA-only regression
 
-`vaxscope rna` models a continuous target using only gene or module features. Each training fold defines imputation, constant-column removal, scaling and univariate ranking. The fixed predictor averages ridge regression and ExtraTrees. See the README for inputs and comparison models.
+`vaxscope rna` models a continuous target using only gene or module features. Each training fold defines imputation, constant-column removal, scaling and univariate ranking. The fixed predictor averages ridge regression and ExtraTrees. The same out-of-fold continuous predictions are also summarized by a ranking AUC: participants above the median titre are the positive class, participants below it are the negative class, and the predicted titre is the score. See the README for inputs and comparison models.

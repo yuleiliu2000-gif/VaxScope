@@ -174,6 +174,7 @@ vaxscope evidence --modules results/input/modules.csv --evidence results/input/e
 ## 七、输出、排错与引用
 
 - `predictions.csv` 包含参与者编号、真实结局和留出预测，须与真实输入一起妥善保管。不要上传至公开仓库。
+- `rna` 的 `benchmark.csv` 另含 `ranking_auc`。它用连续预测值区分高于和低于中位滴度的参与者，中位值本身不计入，重复预测按参与者平均。随机排序的 AUC 为 0.5。这是连续模型的排序摘要，不是另训的分类器。
 - `run.json` 记录软件版本、分组和参数。`fast` 的 `timing_and_modules.csv` 记录每折运行时间和入选模块。
 - `benchmark` 的 `module_selection.csv` 和 `module_frequency.csv` 分别记录各折模块与选择频率，拟合警告见 `warnings.csv`。
 - 找不到命令时，确认虚拟环境已激活，或运行 `python -m vaxscope.cli --help`。模块缺失时先核对基因命名和覆盖率。分组失败时检查每个训练折的研究数和类别分布。

@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 import pandas as pd
-from vaxscope.rna import evaluate
+from vaxscope.rna import evaluate, ranking_auc
 from vaxscope.biology import score
 
 
@@ -41,3 +41,10 @@ class RNAOnlyTest(unittest.TestCase):
             pd.DataFrame({"module": ["M"], "gene": ["A"]}),
         )
         self.assertAlmostEqual(s["module__M"].iloc[0], 0.5)
+
+    def test_ranking_auc_uses_averaged_repeats_and_median_split(self):
+        pred, *_ = evaluate(self.df.assign(study="A"), axis="within", repeats=2)
+        auc = ranking_auc(pred, "vaxscope_rna")
+        self.assertTrue(0 <= auc <= 1)
+        constant = pred.assign(vaxscope_rna=0)
+        self.assertTrue(np.isnan(ranking_auc(constant, "vaxscope_rna")))
