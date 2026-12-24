@@ -12,16 +12,74 @@
 
 ---
 
+## 快速开始（最简路径）
+
+### 1）安装
+
+```bash
+# 在仓库根目录执行（Python 3.10–3.12）
+python -m pip install .
+# 可选：绘图 + bigWig + Hi-C 支持
+python -m pip install ".[omics]"
+```
+
+### 2）一条命令运行完整合成示例
+
+```bash
+python examples/unified_v05_demo.py --out results/v05_demo \
+  --plot results/v05_demo/summary.png \
+  --samples-plot results/v05_demo/samples.png
+```
+
+随机种子 42 的预期控制台摘要：
+
+```text
+Prep: 144 participants x 160 genes; Tier-1 BTM pass: 10/10; FASTQ dry-run cmds: 12
+3-Tier Labels: High=53, Low=54, Excluded 2-4x=37 (evaluable=True)
+Top Tier-3 Module Annotation: MC2 -> GO:Type_I_Interferon_Signaling (BH q=1.158e-14)
+Locked n=1 (S6_P01, true=High): Core P(High)=0.6529 | Consensus P(High)=0.7982 | Votes=7/7 | Class=High | 17.3 ms
+```
+
+本次运行的关键结果：
+
+| 任务 | Baseline | Core | Best | Consensus |
+|---|---:|---:|---:|---:|
+| RNA-only 高/低应答 LOSO AUROC | 0.5000 | 0.9866 | 0.9761 | 0.9892 |
+| RNA-only 高/低应答 LOSO Brier | 0.2535 | 0.0520 | 0.0535 | 0.0474 |
+| 峰值滴度直接回归 MAE | 1.3756 | 1.0237 | — | — |
+| 峰值滴度锚定回归 MAE（`--anchor`） | 1.0441 | 0.4906 | — | 0.4824 |
+
+输出文件位于 `results/v05_demo/`：`summary.png`、`samples.png`、`sample_predictions.csv`、`loso_classification_summary.csv`、`loso_regression_summary.csv`、`n1_prediction.csv`、`module_annotations.csv`。
+
+### 3）最简 CLI 流程（`demo` → `fit` → `predict`）
+
+```bash
+vaxscope demo --out results/demo
+vaxscope fit results/demo/synthetic.csv --task classification --mode all --out results/bundle
+head -n 2 results/demo/synthetic.csv > results/one_subject.csv
+vaxscope predict results/one_subject.csv --model results/bundle/vaxscope_model.pkl --out results/pred_n1
+```
+
+预期输出：
+- `demo`：`clinical` AUROC **0.4769** / Brier **0.2530**；`selected_RNA` AUROC **0.7465** / Brier **0.2121**。
+- `fit`：`Saved locked classification bundle (10 features, n=144)`。
+- `predict`：`core = 0.3272`、`consensus = 0.1686`、`consensus_votes_high = 0/7`、`predicted_class = Low`。
+
+> 合成示例只用于验证安装和流程完整性，不具有真实生物学含义。使用自己的数据请看[第 6 节](#6-输入数据规范)；所有参数说明见[第 5 节](#5-完整命令行参数参考)。
+
+---
+
 ## 目录
 
+- [快速开始（最简路径）](#快速开始最简路径)
 1. [功能总览：内置功能与可选功能](#1-功能总览内置功能与可选功能)
 2. [安装](#2-安装)
-3. [快速开始：端到端合成示例](#3-快速开始端到端合成示例)
+3. [详细合成示例与示例图](#3-详细合成示例与示例图)
 4. [核心工作流详解](#4-核心工作流详解)
-5. [命令行参考](#5-命令行参考)
+5. [完整命令行参数参考](#5-完整命令行参数参考)
 6. [输入数据规范](#6-输入数据规范)
 7. [输出文件](#7-输出文件)
-8. [Python API](#8-python-api)
+8. [Python API 与参数参考](#8-python-api-与参数参考)
 9. [命令行实操示例](#9-命令行实操示例)
 10. [可选多组学分析与绘图](#10-可选多组学分析与绘图)
 11. [配套研究：验证与基准摘要](#11-配套研究验证与基准摘要)
@@ -112,7 +170,7 @@ python -m pip install ".[omics]"
 
 ---
 
-## 3. 快速开始：端到端合成示例
+## 3. 详细合成示例与示例图
 
 以下命令完整串联计数矩阵接入（`prep`）+ FASTQ 干跑脚本生成 → 三层模块与自动功能注释 → 6 项研究留一验证（分类与直接/锚定回归，`core`/`best`/`consensus`）→ 锁定模型 `n = 1` 单人推理：
 
@@ -204,22 +262,168 @@ python examples/unified_v05_demo.py --out results/v05_demo \
 
 ---
 
-## 5. 命令行参考
+## 5. 完整命令行参数参考
 
-每次运行建议使用**新建或空**的 `--out` 目录，以免覆盖已有结果；评估类子命令会拒绝覆盖。所有子命令均支持 `--help`。
+**全局规则**
 
-| 子命令 | 功能说明 | 主要可选项 |
-|---|---|---|
-| `vaxscope prep` | FASTQ（`fastp` + `salmon`/`STAR`+`featureCounts`）或计数矩阵 → 解析 counts → `modeling_table.csv` | `--samples`, `--counts`, `--quantifier {salmon,star}`, `--tx2gene`, `--index`, `--gtf`, `--modules`, `--baseline-visit D0`, `--followup-visit D7`, `--min-cpm 1.0`, `--min-samples 1`, `--min-coverage 0.6`, `--threads`, `--dry-run` |
-| `vaxscope score` | 样本内百分位秩或配对 Δ-rank 模块打分 | `--followup`, `--baseline`（可选）, `--modules`, `--min-coverage 0.6` |
-| `vaxscope fit` | 拟合并导出锁定 `.pkl` + `.json` 便携模型包 | `--task {classification,regression}`, `--mode {core,best,consensus,all}`, `--k 10`, `--seed 42`, `--anchor <列>`, `--use-clinical`, `--gene-sets <json/csv>` |
-| `vaxscope predict` | 基于锁定模型包进行队列或单人（`n = 1`）零重训预测 | `--model <vaxscope_model.pkl>`, `--out` |
-| `vaxscope rna` | 纯 RNA 连续滴度预测 | `--axis {study,assay_platform,vaccine_platform,virus,within}`, `--folds 5`, `--repeats 1`, `--k 10`, `--seed 42` |
-| `vaxscope fast` | 临床 + RNA 解耦双视角快速基准 | `--task {classification,regression}`, `--axis`, `--anchor <列>`, `--linear-only`, `--k 10`, `--seed 42` |
-| `vaxscope benchmark` | 嵌套内层留一验证，跨 learner 家族比较 | `--task`, `--axis`, `--learners all\|logit,lda,nb,rf,extra,boost,mlp\|ridge,enet,svr,rf,extra,boost,mlp`, `--k 10`, `--seed 42` |
-| `vaxscope demo` | 生成合成 6 项研究数据并执行验证 | `--axis`, `--learners`, `--k 10`, `--seed 42` |
-| `vaxscope evidence` | 独立基因集超几何富集与全局 BH FDR 校正 | `--modules`, `--evidence` |
-| `vaxscope omics` | 独立多组学差异、富集、联合、profile、browser 与 Hi-C 分析/绘图 | `--paired`, `--effects`, `--sets`, `--analyses`, `--plots`, `--formats`, `--alpha`, `--top`, `--track`, `--sites`, `--flank`, `--bins`, `--region`, `--assembly`, `--hic`, `--resolution`, `--normalization` |
+- `vaxscope --version` 输出版本号；`vaxscope <子命令> --help` 输出帮助。
+- `--out <dir>` 对所有子命令都是**必填**，且必须是**新建或空目录**；CLI 会拒绝已存在的非空目录。
+- 输入为 UTF-8 编码、带表头的 CSV；每次运行每个受试者一行，`id` 必须唯一。
+- `--axis` 可取 `study`、`assay_platform`、`vaccine_platform`、`virus`；`rna` 额外支持 `within`。
+- `--task` 可取 `classification` 或 `regression`；`--k` 是 `SelectKBest` 保留的特征数；`--seed` 控制所有随机状态。
+- 除非特别说明，需满足 `predict_day < outcome_day`，且一次运行中 `assay`、`tissue`、`endpoint`、`predict_day`、`outcome_day` 均为单值。
+
+### 5.1 全局选项
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--version` | 否 | — | 输出 `vaxscope 0.5.0` 后退出（仅顶层命令）。 |
+| `-h`, `--help` | 否 | — | 显示命令帮助（顶层和所有子命令均支持）。 |
+| `--out <dir>` | **是**（所有子命令） | — | 输出目录；必须新建或为空。 |
+| `<csv>`（位置参数） | `fit`、`predict`、`rna`、`fast`、`benchmark` **必填** | — | 输入 CSV 路径。 |
+
+### 5.2 `vaxscope prep` — FASTQ / 计数矩阵 → 建模表
+
+样本表需要 `id`、`sample_id`、`visit`，并包含 `r1`（FASTQ；paired-end 可加 `r2`）或与 `--counts` 对应的计数列。提供 `--counts` 可跳过比对。
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--samples <csv>` | **是** | — | 样本表，包含 `id,sample_id,visit` 及 FASTQ/计数元数据。 |
+| `--counts <csv>` | 否 | `None` | 预计算的基因×样本 counts/TPM 矩阵；提供后跳过 FASTQ 比对。 |
+| `--quantifier {salmon,star}` | 否 | `salmon` | 未提供 `--counts` 时的 FASTQ 定量后端。 |
+| `--index <path>` | 否 | `None` | Salmon 或 STAR 索引目录；实际执行 FASTQ 流程时需要（dry-run 缺失时写占位符）。 |
+| `--gtf <path>` | 否 | `None` | STAR/featureCounts 的基因注释 GTF；实际执行 `star` 流程时必需。 |
+| `--modules <csv>` | 否 | `None` | 包含 `module,gene` 列的 CSV；会计算 Tier-1 模块评分并输出 `coverage.csv`。 |
+| `--tx2gene <csv/tsv>` | 否 | `None` | 用于聚合 Salmon `quant.sf` 的转录本→基因表（仅 Salmon）；支持带列名的 CSV/TSV 或前两列。 |
+| `--min-coverage <float>` | 否 | `0.6` | 模块成员基因在数据中被观察到的最低比例（配合 `--modules` 使用）。 |
+| `--min-cpm <float>` | 否 | `1.0` | 低表达过滤：在不足 `--min-samples` 个样本中 CPM 低于该值的基因删除（设 `0` 关闭）。 |
+| `--min-samples <int>` | 否 | `1` | 保留基因至少需要多少个样本满足 `CPM ≥ --min-cpm`。 |
+| `--baseline-visit <label>` | 否 | `D0` | 配对 Δ-rank 特征的基线 visit 标签。 |
+| `--followup-visit <label>` | 否 | `D7` | 随访 visit 标签；若数据只有一个 visit，则直接对该时间点打分。 |
+| `--threads <int>` | 否 | `4` | 传给 `fastp`、Salmon、STAR 和 featureCounts 的线程数。 |
+| `--dry-run` | 否 | 关闭 | 只写 `run_fastq_pipeline.sh` 和 `prep_plan.json`，不执行 FASTQ 命令。 |
+
+输出：`modeling_table.csv`；可选 `counts_matrix.csv`、`coverage.csv`；FASTQ 模式下还包括 `run_fastq_pipeline.sh`、`prep_plan.json`。
+
+### 5.3 `vaxscope score` — 独立模块打分
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--modules <csv>` | **是** | — | 包含 `module,gene` 的成员关系表。 |
+| `--followup <csv>` | **是** | — | 随访/单时间点的参与者×基因矩阵。 |
+| `--baseline <csv>` | 否 | `None` | 可选配对基线矩阵；提供后按 `followup rank − baseline rank` 打分，ID 与基因列必须完全一致。 |
+| `--min-coverage <float>` | 否 | `0.6` | 模块成员基因最低观测比例。 |
+
+输出：`scores.csv`（参与者×`module__*`）、`coverage.csv`（module/total/observed/coverage/eligible）。该路径当前只检查 coverage；如需 `min_genes` 过滤请使用 `score_gene_sets`。
+
+### 5.4 `vaxscope fit` — 拟合并导出锁定模型包
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `<csv>` | **是** | — | 建模表，包含 `id`（建议）、`target` 和特征列；至少有一种特征前缀：`module__*`、`sclust__*`、`mclust__*`、`gene__*`。 |
+| `--task {classification,regression}` | 否 | `classification` | 任务类型；分类需同时包含两类样本。 |
+| `--mode {core,best,consensus,all}` | 否 | `all` | `core` 只拟合 Core；`best` 增加 7 家族内层 CV 选优；`consensus` 增加 7 家族共识；`all` 两者都包含。 |
+| `--k <int>` | 否 | `10` | `SelectKBest` 保留的特征数（超过可用特征数时自动截断）。 |
+| `--seed <int>` | 否 | `42` | 树模型、模型和 inner CV 的随机种子。 |
+| `--anchor <column>` | 否 | `None` | 仅回归使用：作为残差锚定的基线列（`target − anchor`）；分类任务忽略。 |
+| `--use-clinical` | 否 | 关闭 | 将 `clinical__*` 列也纳入模型特征。 |
+| `--gene-sets <json/csv>` | 否 | `None` | 原始基因预测的锁定基因集：JSON `{feature: [genes]}` 或 CSV `feature,genes`（基因用 `;` 分隔）。 |
+
+输出：`vaxscope_model.pkl`（完整 bundle）和 `vaxscope_model.json`（可读元数据：选定特征、`best_name`、内层 CV 损失、锁定基因集 key、任务、seed 等）。
+
+### 5.5 `vaxscope predict` — 队列或 `n = 1` 预测
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `<csv>` | **是** | — | 新受试者表，包含锁定特征列；若 bundle 含锁定基因集，也可只包含原始基因列。`id` 可选（缺省用行号）；不需要 `target`。 |
+| `--model <pkl>` | **是** | — | `vaxscope fit` 生成的锁定 bundle。 |
+| `--out <dir>` | **是** | — | 输出目录。 |
+
+输出 `predictions.csv` 包含 `id`、`core`、7 家族成员预测（如存在）、`consensus`、`consensus_votes_high`、`predicted_class`（分类）或中位共识（回归），以及 `best`（若 bundle 存在选定 learner）。分类概率阈值固定为 `0.5`；投票数为成员概率 `≥0.5` 的数量。
+
+### 5.6 `vaxscope rna` — 纯 RNA 连续预测
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `<csv>` | **是** | — | 单个终点的数据，含 `module__*` 或 `gene__*` 特征；必需列：`id`、`study`、`--axis` 列、`target`、`endpoint`、`predict_day`、`outcome_day`。 |
+| `--axis {study,assay_platform,vaccine_platform,virus,within}` | 否 | `study` | 分组留出轴；`within` 为单队列内 K 折 CV（要求恰好一个 study）；其他轴至少需要 2 个组。 |
+| `--folds <int>` | 否 | `5` | `--axis within` 的 CV 折数（2–20）。 |
+| `--repeats <int>` | 否 | `1` | `--axis within` 的重复 CV 次数（1–20）；非 `within` 时 `>1` 会报错。 |
+| `--k <int>` | 否 | `10` | 每折 `SelectKBest(f_regression)` 选择的 Top-k 特征数。 |
+| `--seed <int>` | 否 | `42` | 随机种子（也用于每次 repeat 的偏移）。 |
+
+输出：`predictions.csv`、`by_fold.csv`、`selected.csv`、`benchmark.csv`、`run.json`。基线模型：`mean`、`ridge_all`、`forest`、`ridge_top`、`vaxscope_rna`。
+
+### 5.7 `vaxscope fast` — 临床+RNA 双视角兼容基准
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `<csv>` | **是** | — | 输入表需同时包含 `clinical__*` 和 `module__*`，并满足 `core.check` 的元数据列：`id`、`study`、`--axis` 列、`target`、`endpoint`、`label_source`、`predict_day`、`outcome_day`、`assay`、`tissue`。 |
+| `--task {classification,regression}` | 否 | `classification` | 任务类型。 |
+| `--axis` | 否 | `study` | 分组留出轴（`study`、`assay_platform`、`vaccine_platform`、`virus`）。 |
+| `--linear-only` | 否 | 关闭 | 禁用 ExtraTrees，两个视图都只用线性模型。 |
+| `--anchor <column>` | 否 | `None` | 仅回归：基线锚定列；分类时使用会报错。 |
+| `--k <int>` | 否 | `10` | 每折保留的 Top-k 特征数。 |
+| `--seed <int>` | 否 | `42` | 随机种子。 |
+
+输出：`benchmark.csv`、`by_group.csv`、`predictions.csv`、`timing_and_modules.csv`、`run.json`；模型为 `clinical`、`joint`（临床+RNA 特征）和 `blend`（两者等权平均）。
+
+### 5.8 `vaxscope benchmark` — 嵌套内层留一 learner 比较
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `<csv>` | **是** | — | 表需包含 `clinical__*`，以及 `module__*`、`gene__*`、`cell__*` 中至少一种；可选 `ref__*`（至多 1 个）和 `panel__*`（若存在必须恰好 12 个）；同时需要与 `fast` 相同的元数据列。 |
+| `--task {classification,regression}` | 否 | `classification` | 任务类型。 |
+| `--axis` | 否 | `study` | 分组留出轴。 |
+| `--learners <list>` | 否 | `all` | `all` 或逗号分隔的名称。分类：`logit,lda,nb,rf,extra,boost,mlp`；回归：`ridge,enet,svr,rf,extra,boost,mlp`。未知名称会报错并列出可用 learner。 |
+| `--k <int>` | 否 | `10` | 每折保留的 Top-k 特征数。 |
+| `--seed <int>` | 否 | `42` | 随机种子。 |
+
+输出包括 `benchmark.csv`、`by_group.csv`、`predictions.csv`、`choices.csv`、`module_selection.csv`、`module_frequency.csv`、`warnings.csv`、`run.json`。
+
+### 5.9 `vaxscope demo` — 合成基准
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--axis` | 否 | `study` | 合成 6 研究数据的留出轴。 |
+| `--learners <list>` | 否 | `logit,lda` | 合成基准使用的 learner 子集。 |
+| `--k <int>` | 否 | `10` | 每折保留的 Top-k 特征数。 |
+| `--seed <int>` | 否 | `42` | 随机种子。 |
+
+输出 `synthetic.csv` 及基准结果；`demo` 不接受输入 CSV。
+
+### 5.10 `vaxscope evidence` — 基因集重叠富集
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--modules <csv>` | **是** | — | 包含 `module,gene` 的成员关系表。 |
+| `--evidence <csv>` | **是** | — | 包含 `modality,contrast,gene,hit` 的表；每个 `modality × contrast` 必须同时包含命中基因（`hit=1`）和完整背景（`hit=0`）；只给命中基因的表会被拒绝。 |
+
+输出：`enrichment.csv`（逐对比的超几何检验与全局 BH FDR）。
+
+### 5.11 `vaxscope omics` — 可选多组学分析与绘图
+
+| 参数 | 必填 | 默认值 | 含义 |
+|---|---|---|---|
+| `--analyses <list>` | **是** | — | 逗号分隔子集：`differential,enrichment,joint,profile,browser,hic`。 |
+| `--plots <list>` | 否 | `none` | `none`、`all` 或逗号分隔的激活面板：`volcano,dot,scatter,cluster,browser,profile,hic`；面板必须对应激活的分析。 |
+| `--formats <list>` | 否 | `pdf` | 逗号分隔输出格式：`pdf,png,svg`。 |
+| `--paired <csv>` | 分子分析需与 `--effects` 二选一 | `None` | `gene,layer,donor,before,after`；每个基因/层至少 3 个独立供体且差值有变化；对配对差值做双侧单样本 t 检验。 |
+| `--effects <csv>` | 分子分析需与 `--paired` 二选一 | `None` | `gene,layer,effect,p`；接收上游模型预计算效应；与 `--paired` 互斥。 |
+| `--sets <csv>` | `enrichment` **必需**；`joint` 可选 | `None` | `module,gene` 基因集，用于富集及可选的 joint 高亮/聚类。 |
+| `--alpha <float>` | 否 | `0.05` | FDR/方向显著性阈值；必须在 0 与 1 之间。 |
+| `--top <int>` | 否 | `20` | dot/joint/cluster 结果展示或选择的基因/行数上限；2–100。 |
+| `--track <LABEL=file.bw>` | `browser`/`profile` 需要 | `[]` | 可重复的 label=本地 bigWig 轨道（最多 8 个；label 以字母开头）。 |
+| `--sites <csv>` | `profile` 需要 | `None` | `gene,chrom,tss,strand`，TSS 为 0-based，strand 为 `+`/`-`。 |
+| `--flank <int>` | 否 | `2000` | TSS 两侧各取多少碱基作为 profile 窗口。 |
+| `--bins <int>` | 否 | `80` | profile 分箱数；2–5000。 |
+| `--region <chr:start-end>` | `browser` 需要 | `None` | 0-based、半开区间坐标。 |
+| `--assembly <name>` | 请求 `browser`/`profile`/`hic` 时 **必填** | `None` | 所有位置输入的共享基因组版本名称。 |
+| `--hic <path>` | `hic` 需要 | `None` | 本地 `.hic` 接触矩阵文件。 |
+| `--resolution <int>` | 否 | `5000` | 已存储的 Hi-C 分辨率（bp）。 |
+| `--normalization <name>` | 否 | `NONE` | `NONE` 表示原始计数，或已存储的归一化名称（如 `KR`）。 |
+
+输出随分析组合变化：`effects.csv`、`enrichment.csv`、`correlations.csv`、`joint.csv`、`cluster.csv`、`browser.csv`、`profiles.csv`、`profile_mean.csv`、接触矩阵和所请求的图件，以及 `run.json`。输入假设与统计注意事项见 [Omics.md](Omics.md)。
 
 ---
 
@@ -261,40 +465,158 @@ python examples/unified_v05_demo.py --out results/v05_demo \
 
 ---
 
-## 8. Python API
+## 8. Python API 与参数参考
 
-```python
-from vaxscope.modules import (
-    fit_single_sample_modules,   # Tier 2：训练折内单样本聚类（sclust__SC*）
-    fit_multi_sample_modules,    # Tier 3：训练折内多样本共表达簇（mclust__MC*）
-    score_gene_sets,             # 对 rank 或 delta-rank 矩阵给 Tier 1/2/3 模块打分
-    load_gmt, annotate_modules,  # GO/Reactome/BTM 全网格 BH-FDR 自动注释
-)
-from vaxscope.engine import (
-    make_response_labels,        # High >=4x / Low <2x 标签，排除 2-4x
-    fit_predict_engines,         # 折级 Core、Best（7 家族）、Consensus 调度
-    fit_bundle, predict_bundle,  # 便携锁定模型包与 n=1 零重训推理
-    load_bundle, save_bundle,
-)
-```
+CLI 是这些函数的轻量封装；需要调整 CLI 未暴露的模块发现或标签阈值时，可直接使用 Python API。
 
-示例：拟合带原始基因支持的锁定 bundle，并预测新个体：
+### 8.1 模块与基因集函数（`vaxscope.modules`）
 
-```python
-import pandas as pd
-from vaxscope.engine import fit_bundle, save_bundle, load_bundle, predict_bundle
+#### `score_gene_sets(rank_mat, gene_sets, prefix="module__", min_genes=5, min_coverage=0.6)`
 
-train = pd.read_csv("train.csv")
-gene_sets = {"module__IFN": ["ISG15", "MX1", "OAS1", "IFIT1", "IFIT3"]}  # 也可用 load_gene_sets_file(...)
-bundle = fit_bundle(
-    train, task="classification", mode="all", k=10, seed=42,
-    locked_gene_sets=gene_sets, inner_groups=train["study"].astype(str).to_numpy(),
-)
-save_bundle(bundle, "bundle/vaxscope_model.pkl")
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `rank_mat` | 必填 | 参与者×基因的样本内秩或 Δ-rank 矩阵。 |
+| `gene_sets` | 必填 | `{name: [genes]}` 映射（可由 `load_gmt` 读取）。 |
+| `prefix` | `"module__"` | 输出列前缀。 |
+| `min_genes` | `5` | 至少观察到多少成员基因才可打分。 |
+| `min_coverage` | `0.6` | 观测到的成员基因占原始集合的最低比例。 |
 
-new_subject = pd.read_csv("one_subject_raw_genes.csv")  # 包含原始基因列
-pred = predict_bundle(load_bundle("bundle/vaxscope_model.pkl"), new_subject)
-```
+返回 `(scored_df, qc_df)`，其中 `qc_df` 列为 `module,total,observed,coverage,eligible`。
+
+#### `fit_single_sample_modules(train_rank, train_base_rank=None, max_genes=1000, per_sample_k=8, n_modules=16, min_genes=5, seed=42, max_cluster_size=150, min_mean_rank=0.05)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `train_rank` | 必填 | 训练折参与者×基因秩矩阵（随访或单时间点）。 |
+| `train_base_rank` | `None` | 可选基线秩矩阵；提供时每个样本按 `(rank_D0, Δrank)` 聚类。 |
+| `max_genes` | `1000` | 每个训练折最多保留的候选基因数。 |
+| `per_sample_k` | `8` | 每个样本的 KMeans 簇数；实际 `k = max(2, min(per_sample_k, n_genes // 5))`。 |
+| `n_modules` | `16` | 目标锁定共享模块数。 |
+| `min_genes` | `5` | 模块最小基因数；更小的簇丢弃。 |
+| `seed` | `42` | 随机种子；第 `i` 个样本使用 `seed + i`。 |
+| `max_cluster_size` | `150` | 单模块基因数硬上限；超大簇递归拆分。 |
+| `min_mean_rank` | `0.05` | 候选基因平均秩下限。 |
+
+候选基因辅助函数默认参数：`max_genes=1200`（内部默认；`fit_*` 调用时传 `1000`）、`min_std=1e-8`、`min_mean_rank=0.05`。要求候选基因数 ≥ `max(15, min_genes*2)`，聚类至少需要 `max(2, min_genes)` 个基因。
+
+#### `fit_multi_sample_modules(train_rank, max_genes=1000, n_modules=16, min_genes=5, max_cluster_size=150, min_mean_rank=0.05)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `train_rank` | 必填 | 训练折参与者×基因秩矩阵。 |
+| `max_genes` | `1000` | 候选基因上限。 |
+| `n_modules` | `16` | 目标模块数。 |
+| `min_genes` | `5` | 模块最小基因数。 |
+| `max_cluster_size` | `150` | 单模块硬上限。 |
+| `min_mean_rank` | `0.05` | 低秩基因过滤阈值。 |
+
+在 Pearson 相关距离（`1 − r`）上使用 complete-linkage 层次聚类；要求训练样本 ≥4 且候选基因 ≥ `max(15, min_genes*2)`。
+
+#### `single_sample_cluster_assignments(sample_profiles, n_clusters=8, seed=42)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `sample_profiles` | 必填 | 形状 `(n_genes, d)`；`d=1` 单时间点，`d=2` 配对 `(rank_D0, Δrank)`。 |
+| `n_clusters` | `8` | 请求簇数；会被限制为 `max(2, min(n_clusters, n_genes // 5))`。 |
+| `seed` | `42` | KMeans 随机种子。 |
+
+#### `annotate_modules(modules, reference_sets, universe, min_overlap=2, top_n=3)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `modules` | 必填 | `{module_name: genes}`。 |
+| `reference_sets` | 必填 | `{term: genes}`（GO/Reactome/BTM）；在 universe 中少于 3 个基因的条目会被跳过。 |
+| `universe` | 必填 | 完整受测基因背景。 |
+| `min_overlap` | `2` | 全局 BH 校正后报告的最小重叠基因数（BH 在完整 module×term 网格上计算）。 |
+| `top_n` | `3` | 每个模块最多报告的条目数。 |
+
+#### `load_gmt(path)`
+
+将标准 GMT 文件解析为 `{set_name: set(genes)}`。
+
+### 8.2 引擎与模型包函数（`vaxscope.engine`）
+
+#### `make_response_labels(pre_titre, post_titre, high_fold=4.0, low_fold=2.0, already_log2=False, floor=None, min_per_class=5)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `pre_titre`, `post_titre` | 必填 | 配对滴度，数值型 Series。 |
+| `high_fold` | `4.0` | 高应答阈值（倍数变化 ≥ `high_fold`）。 |
+| `low_fold` | `2.0` | 低应答阈值（倍数变化 < `low_fold`）。 |
+| `already_log2` | `False` | 为 True 时输入是 log₂ 滴度，用差值计算倍数变化；否则用比值。 |
+| `floor` | `None` | 计算 log 比值前对 pre/post 滴度的可选下限截断值。 |
+| `min_per_class` | `5` | 判定 `evaluable=True` 所需的高/低两类最小样本数。 |
+
+返回 `(labels, summary)`；labels 为 `1.0` High、`0.0` Low、`NaN` 排除；summary 包含 `n_valid`、`n_high`、`n_low`、`n_excluded_mid`、`evaluable`、`reason`。
+
+#### `learner_pool(task, seed=42)`
+
+返回 7 家族模型库：分类 `logit, lda, nb, rf, extra, boost, mlp`；回归 `ridge, enet, svr, rf, extra, boost, mlp`。
+
+#### `compute_metrics(y_true, y_pred, task)` / `expected_calibration_error(y_true, y_prob, n_bins=5)`
+
+计算任务指标 / 分箱期望校准误差（仅分类概率）。
+
+#### `fit_predict_engines(xtr, ytr, xte, task="classification", k=10, seed=42, learners=None, vote_threshold=4, anchor_tr=None, anchor_te=None, inner_groups=None)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `xtr`, `ytr`, `xte` | 必填 | 训练特征/目标与留出特征。 |
+| `task` | `"classification"` | `classification` 或 `regression`。 |
+| `k` | `10` | `SelectKBest` 保留的 Top-k 特征数。 |
+| `seed` | `42` | 随机种子。 |
+| `learners` | `None` | `None` 表示全部 7 家族，也可传子集列表。 |
+| `vote_threshold` | `4` | 共识 High 投票所需的 `≥0.5` 成员概率数量。 |
+| `anchor_tr`, `anchor_te` | `None` | 基线数组；回归时两者均提供则拟合 `y − anchor` 并加回基线。 |
+| `inner_groups` | `None` | 用于 `best` 内层 CV 分组留出的可选分组标签。 |
+
+返回 `(preds_dict, kept_feature_indices, best_name, mean_inner_loss)`。
+
+#### `fit_bundle(frame, task="classification", k=10, seed=42, mode="core", anchor_col=None, use_clinical=False, feature_prefixes=("module__","sclust__","mclust__","gene__"), locked_gene_sets=None, inner_groups=None, locked_gene_set_min_genes=5, locked_gene_set_min_coverage=0.6)`
+
+| 参数 | 默认值 | 含义 |
+|---|---:|---|
+| `frame` | 必填 | 建模表；需要 `target` 和合法特征列。 |
+| `task` | `"classification"` | `classification` 或 `regression`。 |
+| `k` | `10` | 保留在 bundle 中的 Top-k 特征数。 |
+| `seed` | `42` | 随机种子。 |
+| `mode` | `"core"`（**API 默认**；CLI 默认 `all`） | `core`、`best`、`consensus` 或 `all`。 |
+| `anchor_col` | `None` | 回归残差锚定的基线列。 |
+| `use_clinical` | `False` | 是否纳入 `clinical__*` 列。 |
+| `feature_prefixes` | `("module__","sclust__","mclust__","gene__")` | 识别为 RNA 特征的前缀。 |
+| `locked_gene_sets` | `None` | 原始基因打分用的 `{feature: [genes]}` 映射。 |
+| `inner_groups` | `None` | 内层 CV 的分组标签。 |
+| `locked_gene_set_min_genes` | `5` | 原始基因锁定集至少匹配的基因数。 |
+| `locked_gene_set_min_coverage` | `0.6` | 原始基因锁定集最低匹配比例。 |
+
+返回 bundle 字典；用 `save_bundle(bundle, "vaxscope_model.pkl")` 写出 `.pkl` + `.json`。
+
+#### `predict_bundle(bundle, frame)`
+
+没有可调阈值参数：使用锁定的转换/选择器/模型、固定概率阈值 `0.5` 以及 bundle 中保存的锁定基因集阈值。支持预打分特征或原始基因列（存在锁定基因集时）。返回逐受试者预测 DataFrame（如包含家族成员则一并输出）。
+
+#### `save_bundle(bundle, path)`、`load_bundle(path)`、`load_gene_sets_file(path)`
+
+`save_bundle` 写 pickle 与 JSON 清单；`load_gene_sets_file` 支持 `.json`（`{feature: [genes]}`）或 `.csv`（`feature,genes`，基因用 `;` 分隔）。
+
+### 8.3 预处理辅助函数（`vaxscope.prep`）
+
+- `load_tx2gene(path)`：读取 CSV/TSV 映射；识别 `transcript/transcript_id/tx/tx_id/name` 与 `gene/gene_id/gene_name/symbol`，否则按前两列处理。
+- `parse_salmon_quant(quant_dir, sample_ids=None, tx2gene=None, abundance="NumReads")`：读取 `quant/<sample>/quant.sf`；`abundance` 可为 `NumReads` 或 `TPM`；可选 `tx2gene` 聚合。
+- `parse_featurecounts(path, sample_ids=None)`：解析 `featureCounts.txt`（跳过注释/注释列，保留指定样本）。
+- `counts_to_table(counts, sheet, modules_df=None, baseline_visit="D0", followup_visit="D7", min_coverage=0.6, min_cpm=1.0, min_samples=1)`：返回 `(modeling_table, coverage_qc)`，完成过滤、CPM 归一化、rank/Δ-rank 编码及可选模块打分。
+- `build_fastq_commands(sheet, out, quantifier, index, gtf, threads)`：根据样本表生成 `fastp`/`salmon`/`STAR`/`featureCounts` 命令列表；`quantifier` 为 `salmon` 或 `star`；`index`/`gtf` 可为 `None`（dry-run 模式下写占位符）。
+
+### 8.4 生物学辅助函数（`vaxscope.biology`）
+
+- `score(before, after, modules, min_coverage=0.6)`：样本内秩（或配对秩差，若提供 `before`）模块打分；只检查 coverage。
+- `enrich(modules, evidence)`：超几何富集，要求 `modality,contrast,gene,hit` 且包含完整背景（`hit=0` 行）；全局 BH 校正。
+
+### 8.5 基准辅助函数
+
+- `core.run(d, out, axis="study", task="classification", learners="all", k=10, seed=42)`：`vaxscope benchmark`/`demo` 使用的嵌套临床/RNA 基准；`d` 需要 `clinical__*` 及至少一种 RNA 特征家族；`learners="all"` 或逗号分隔名称；输出 `benchmark.csv`、`by_group.csv`、`predictions.csv`、`choices.csv`、`module_selection.csv`、`module_frequency.csv`、`warnings.csv`、`run.json`。
+- `fast.evaluate(d, out, axis="study", task="classification", k=10, seed=42, trees=True, anchor=None)`：`vaxscope fast` 使用的 `clinical`/`joint`/`blend` 双视角基准；`trees=False` 对应 `--linear-only`；`anchor` 仅用于回归的基线列。
+- `rna.evaluate(frame, axis="study", folds=5, repeats=1, k=10, seed=42)`：纯 RNA 连续预测评估；`folds`（2–20）和 `repeats`（1–20）仅在 `axis="within"` 时生效；返回 `(predictions, metrics, selected_features)` 三个 DataFrame。
 
 ---
 

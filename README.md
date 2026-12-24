@@ -16,16 +16,73 @@
 
 ---
 
+## Quick start (fastest path)
+
+### 1) Install
+
+```bash
+# from the repository root (Python 3.10–3.12)
+python -m pip install .
+# optional: plotting + bigWig + Hi-C support
+python -m pip install ".[omics]"
+```
+
+### 2) Run the complete synthetic demo (one command)
+
+```bash
+python examples/unified_v05_demo.py --out results/v05_demo \
+  --plot results/v05_demo/summary.png \
+  --samples-plot results/v05_demo/samples.png
+```
+
+Expected console highlights (seed 42):
+
+```text
+Prep: 144 participants x 160 genes; Tier-1 BTM pass: 10/10; FASTQ dry-run cmds: 12
+3-Tier Labels: High=53, Low=54, Excluded 2-4x=37 (evaluable=True)
+Top Tier-3 Module Annotation: MC2 -> GO:Type_I_Interferon_Signaling (BH q=1.158e-14)
+Locked n=1 (S6_P01, true=High): Core P(High)=0.6529 | Consensus P(High)=0.7982 | Votes=7/7 | Class=High | 17.3 ms
+```
+
+Key results from that run:
+
+| Task | Baseline | Core | Best | Consensus |
+|---|---:|---:|---:|---:|
+| RNA-only High/Low LOSO AUROC | 0.5000 | 0.9866 | 0.9761 | 0.9892 |
+| RNA-only High/Low LOSO Brier | 0.2535 | 0.0520 | 0.0535 | 0.0474 |
+| Peak regression direct MAE | 1.3756 | 1.0237 | — | — |
+| Peak regression anchored MAE (`--anchor`) | 1.0441 | 0.4906 | — | 0.4824 |
+
+Files written to `results/v05_demo/`: `summary.png`, `samples.png`, `sample_predictions.csv`, `loso_classification_summary.csv`, `loso_regression_summary.csv`, `n1_prediction.csv`, `module_annotations.csv`.
+
+### 3) Minimal CLI workflow (`demo` → `fit` → `predict`)
+
+```bash
+vaxscope demo --out results/demo
+vaxscope fit results/demo/synthetic.csv --task classification --mode all --out results/bundle
+head -n 2 results/demo/synthetic.csv > results/one_subject.csv
+vaxscope predict results/one_subject.csv --model results/bundle/vaxscope_model.pkl --out results/pred_n1
+```
+
+Expected output:
+- `demo`: `clinical` AUROC **0.4769** / Brier **0.2530**; `selected_RNA` AUROC **0.7465** / Brier **0.2121**.
+- `fit`: `Saved locked classification bundle (10 features, n=144)`.
+- `predict`: `core = 0.3272`, `consensus = 0.1686`, `consensus_votes_high = 0/7`, `predicted_class = Low`.
+
+> Synthetic demos verify installation and pipeline integrity only; they have no biological interpretation. For real data see [Section 6](#6-bring-your-own-data), and for every option see [Section 5](#5-complete-cli-parameter-reference).
+
+---
+
 ## Contents
 
 1. [Feature overview: built-in and optional](#1-feature-overview-built-in-and-optional)
 2. [Installation](#2-installation)
-3. [Quickstart: end-to-end synthetic demo](#3-quickstart-end-to-end-synthetic-demo)
+3. [Detailed synthetic demo and example figures](#3-detailed-synthetic-demo-and-example-figures)
 4. [Core workflow in detail](#4-core-workflow-in-detail)
-5. [CLI reference](#5-cli-reference)
+5. [Complete CLI parameter reference](#5-complete-cli-parameter-reference)
 6. [Bring your own data](#6-bring-your-own-data)
 7. [Output files](#7-output-files)
-8. [Python API](#8-python-api)
+8. [Python API and parameter reference](#8-python-api-and-parameter-reference)
 9. [Worked command-line examples](#9-worked-command-line-examples)
 10. [Optional multi-omics analyses and plots](#10-optional-multi-omics-analyses-and-plots)
 11. [Companion study: validation and benchmark summary](#11-companion-study-validation-and-benchmark-summary)
@@ -116,7 +173,7 @@ Some local genome examples may additionally use `pyarrow` (for example `python -
 
 ---
 
-## 3. Quickstart: end-to-end synthetic demo
+## 3. Detailed synthetic demo and example figures
 
 The unified demo chains count-matrix `prep` + FASTQ dry-run plan → 3-tier modules and BH-FDR annotation → 6-study LOSO classification and direct/anchored regression across `core`/`best`/`consensus` → locked `n = 1` subject prediction:
 
@@ -208,22 +265,168 @@ Downstream:
 
 ---
 
-## 5. CLI reference
+## 5. Complete CLI parameter reference
 
-Use a fresh or empty `--out` directory to protect existing outputs; evaluation commands reject overwriting existing result files. Every subcommand supports `--help`.
+**Global rules for every command**
 
-| Subcommand | Purpose | Key options |
-|---|---|---|
-| `vaxscope prep` | FASTQ (`fastp` + `salmon`/`STAR`+`featureCounts`) or count/TPM matrix → parsed counts → `modeling_table.csv` | `--samples`, `--counts`, `--quantifier {salmon,star}`, `--tx2gene`, `--index`, `--gtf`, `--modules`, `--baseline-visit D0`, `--followup-visit D7`, `--min-cpm 1.0`, `--min-samples 1`, `--min-coverage 0.6`, `--threads`, `--dry-run` |
-| `vaxscope score` | Within-sample percentile-rank or paired Δ-rank module scoring | `--followup`, `--baseline` (optional), `--modules`, `--min-coverage 0.6` |
-| `vaxscope fit` | Fit and export a locked `.pkl` + `.json` bundle | `--task {classification,regression}`, `--mode {core,best,consensus,all}`, `--k 10`, `--seed 42`, `--anchor <col>`, `--use-clinical`, `--gene-sets <json/csv>` |
-| `vaxscope predict` | Cohort or `n = 1` prediction from a locked bundle | `--model <vaxscope_model.pkl>`, `--out` |
-| `vaxscope rna` | RNA-only continuous titre prediction | `--axis {study,assay_platform,vaccine_platform,virus,within}`, `--folds 5`, `--repeats 1`, `--k 10`, `--seed 42` |
-| `vaxscope fast` | Decoupled clinical + RNA dual-view benchmark | `--task {classification,regression}`, `--axis`, `--anchor <col>`, `--linear-only`, `--k 10`, `--seed 42` |
-| `vaxscope benchmark` | Nested inner-LOSO comparison across learner families | `--task`, `--axis`, `--learners all\|logit,lda,nb,rf,extra,boost,mlp\|ridge,enet,svr,rf,extra,boost,mlp`, `--k 10`, `--seed 42` |
-| `vaxscope demo` | Generate a synthetic 6-study dataset and run validation | `--axis`, `--learners`, `--k 10`, `--seed 42` |
-| `vaxscope evidence` | Gene-set hypergeometric overlap with global BH FDR | `--modules`, `--evidence` |
-| `vaxscope omics` | Independent differential, enrichment, joint, profile, browser and Hi-C analyses/plots | `--paired`, `--effects`, `--sets`, `--analyses`, `--plots`, `--formats`, `--alpha`, `--top`, `--track`, `--sites`, `--flank`, `--bins`, `--region`, `--assembly`, `--hic`, `--resolution`, `--normalization` |
+- `vaxscope --version` prints the version; `vaxscope <command> --help` prints help.
+- `--out <dir>` is **required for every subcommand** and must be a **new or empty** directory; the CLI rejects a non-empty existing directory.
+- Inputs are UTF-8 CSV with a header row. One row per participant per run; `id` must be unique.
+- `--axis` accepts `study`, `assay_platform`, `vaccine_platform`, `virus`; `rna` additionally accepts `within`.
+- `--task` accepts `classification` or `regression`; `--k` is the number of top features kept by `SelectKBest`; `--seed` controls all random state.
+- Unless stated otherwise, `predict_day` must be numerically smaller than `outcome_day`, and each run must contain exactly one `assay`, `tissue`, `endpoint`, `predict_day` and `outcome_day`.
+
+### 5.1 Global options
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--version` | no | — | Print `vaxscope 0.5.0` and exit (top-level command only). |
+| `-h`, `--help` | no | — | Show command help (works at top level and on every subcommand). |
+| `--out <dir>` | **yes** (all subcommands) | — | Output directory; must be new or empty. |
+| `<csv>` (positional) | **yes** for `fit`, `predict`, `rna`, `fast`, `benchmark` | — | Input CSV path. |
+
+### 5.2 `vaxscope prep` — FASTQ / count matrix → modeling table
+
+Sample sheet requires `id`, `sample_id`, `visit` and either `r1` (FASTQ; `r2` optional for paired-end) or a count column matched by `--counts`. Use `--counts` to skip alignment.
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--samples <csv>` | **yes** | — | Sample sheet with `id,sample_id,visit` and FASTQ or count metadata. |
+| `--counts <csv>` | no | `None` | Precomputed gene × sample count/TPM matrix; if supplied, skips FASTQ alignment and uses this matrix. |
+| `--quantifier {salmon,star}` | no | `salmon` | FASTQ quantification backend when `--counts` is omitted. |
+| `--index <path>` | no | `None` | Salmon or STAR index directory; required for actual FASTQ execution (dry-run writes a placeholder if absent). |
+| `--gtf <path>` | no | `None` | Gene annotation GTF for STAR/featureCounts; required for actual `star` execution. |
+| `--modules <csv>` | no | `None` | CSV with `module,gene` columns; adds Tier-1 module scores and `coverage.csv`. |
+| `--tx2gene <csv/tsv>` | no | `None` | Transcript-to-gene table for aggregating Salmon `quant.sf` (Salmon only); CSV/TSV with transcript/gene columns or first two columns. |
+| `--min-coverage <float>` | no | `0.6` | Minimum fraction of module member genes observed in the data (used with `--modules`). |
+| `--min-cpm <float>` | no | `1.0` | Drop genes with CPM below this threshold in fewer than `--min-samples` samples (set `0` to disable). |
+| `--min-samples <int>` | no | `1` | Minimum number of samples with `CPM ≥ --min-cpm` required to keep a gene. |
+| `--baseline-visit <label>` | no | `D0` | Baseline visit label for paired Δ-rank features. |
+| `--followup-visit <label>` | no | `D7` | Follow-up visit label; if only one visit exists, that visit is scored directly. |
+| `--threads <int>` | no | `4` | Thread count passed to `fastp`, Salmon, STAR and featureCounts. |
+| `--dry-run` | no | off | Write `run_fastq_pipeline.sh` and `prep_plan.json` without executing FASTQ commands. |
+
+Outputs: `modeling_table.csv`; optional `counts_matrix.csv`, `coverage.csv`; `run_fastq_pipeline.sh`, `prep_plan.json` when FASTQ mode is used.
+
+### 5.3 `vaxscope score` — standalone module scoring
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--modules <csv>` | **yes** | — | CSV with `module,gene` membership. |
+| `--followup <csv>` | **yes** | — | Participant × gene matrix for the follow-up/single visit. |
+| `--baseline <csv>` | no | `None` | Optional paired baseline matrix; when given, scores are `followup rank − baseline rank`. Must have identical IDs and gene columns. |
+| `--min-coverage <float>` | no | `0.6` | Minimum fraction of module genes observed to score the module. |
+
+Outputs: `scores.csv` (participant × `module__*`), `coverage.csv` (module total/observed/coverage/eligible). Currently this path checks coverage only; use `score_gene_sets` if you also need a `min_genes` filter.
+
+### 5.4 `vaxscope fit` — fit and save a locked bundle
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `<csv>` | **yes** | — | Modeling table with `id` (recommended), `target`, and feature columns. At least one of `module__*`, `sclust__*`, `mclust__*`, `gene__*` is required. |
+| `--task {classification,regression}` | no | `classification` | Task type; classification requires both classes. |
+| `--mode {core,best,consensus,all}` | no | `all` | `core` fits only Core; `best` adds 7-family inner-CV selection; `consensus` adds 7-family consensus; `all` adds both. |
+| `--k <int>` | no | `10` | Number of features retained by `SelectKBest` (clipped to available feature count). |
+| `--seed <int>` | no | `42` | Random seed for trees, models and inner CV. |
+| `--anchor <column>` | no | `None` | Regression only: baseline column used as residual anchor (`target − anchor`); ignored for classification. |
+| `--use-clinical` | no | off | Include `clinical__*` columns as model features. |
+| `--gene-sets <json/csv>` | no | `None` | Locked gene-set mapping for raw-gene prediction: JSON `{feature: [genes]}` or CSV with `feature,genes` (`;`-separated). |
+
+Outputs: `vaxscope_model.pkl` (full bundle) and `vaxscope_model.json` (human-readable metadata: selected features, `best_name`, inner-CV losses, locked gene-set keys, task, seed, etc.).
+
+### 5.5 `vaxscope predict` — cohort or `n = 1` prediction
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `<csv>` | **yes** | — | New subject(s) with the locked feature columns, **or** raw gene columns when the bundle contains locked gene sets. `id` is optional (row numbers are used if absent); `target` is not required. |
+| `--model <pkl>` | **yes** | — | Locked bundle from `vaxscope fit`. |
+| `--out <dir>` | **yes** | — | Output directory. |
+
+Output `predictions.csv` includes `id`, `core`, 7-family member predictions (when present), `consensus`, `consensus_votes_high`, `predicted_class` (classification) or median consensus (regression), and `best` when the bundle has a selected learner. Classification probability threshold is fixed at `0.5`; votes count members with probability `≥0.5`.
+
+### 5.6 `vaxscope rna` — RNA-only continuous prediction
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `<csv>` | **yes** | — | One endpoint with `module__*` or `gene__*` features. Required columns: `id`, `study`, the `--axis` column, `target`, `endpoint`, `predict_day`, `outcome_day`. |
+| `--axis {study,assay_platform,vaccine_platform,virus,within}` | no | `study` | Grouped holdout axis, or `within` for single-study K-fold CV. `within` requires exactly one study and ≥2 groups are required for other axes. |
+| `--folds <int>` | no | `5` | Number of CV folds for `--axis within` (must be 2–20). |
+| `--repeats <int>` | no | `1` | Number of repeated CV runs for `--axis within` (1–20); `>1` is rejected outside `within`. |
+| `--k <int>` | no | `10` | Top features selected by `SelectKBest(f_regression)` per fold. |
+| `--seed <int>` | no | `42` | Random seed (also offsets per repeat). |
+
+Outputs: `predictions.csv`, `by_fold.csv`, `selected.csv`, `benchmark.csv`, `run.json`. Baseline models reported: `mean`, `ridge_all`, `forest`, `ridge_top`, `vaxscope_rna`. `--repeats` only affects `within` CV.
+
+### 5.7 `vaxscope fast` — dual-view clinical + RNA compatibility benchmark
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `<csv>` | **yes** | — | Input table requiring **both** `clinical__*` and `module__*` columns, plus metadata columns checked by `core.check` (`id`, `study`, `--axis` column, `target`, `endpoint`, `label_source`, `predict_day`, `outcome_day`, `assay`, `tissue`). |
+| `--task {classification,regression}` | no | `classification` | Task type. |
+| `--axis` | no | `study` | Grouped holdout axis (`study`, `assay_platform`, `vaccine_platform`, `virus`). |
+| `--linear-only` | no | off | Disable ExtraTrees; use linear learners only for each view. |
+| `--anchor <column>` | no | `None` | Regression only: baseline anchor column; rejected for classification. |
+| `--k <int>` | no | `10` | Top features retained per fold. |
+| `--seed <int>` | no | `42` | Random seed. |
+
+Outputs: `benchmark.csv`, `by_group.csv`, `predictions.csv`, `timing_and_modules.csv`, `run.json`; reported models are `clinical`, `joint` (clinical features + RNA), and `blend` (equal-weight average of clinical and joint).
+
+### 5.8 `vaxscope benchmark` — nested inner-LOSO learner comparison
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `<csv>` | **yes** | — | Table with `clinical__*`, plus at least one of `module__*`, `gene__*`, `cell__*`; optional `ref__*` (at most one) and `panel__*` (exactly 12 if present); plus the same metadata columns as `fast`. |
+| `--task {classification,regression}` | no | `classification` | Task type. |
+| `--axis` | no | `study` | Grouped holdout axis. |
+| `--learners <list>` | no | `all` | `all` or comma-separated names. Classification: `logit,lda,nb,rf,extra,boost,mlp`. Regression: `ridge,enet,svr,rf,extra,boost,mlp`. Unknown names raise an error listing available learners. |
+| `--k <int>` | no | `10` | Top features retained per fold. |
+| `--seed <int>` | no | `42` | Random seed. |
+
+Outputs include `benchmark.csv`, `by_group.csv`, `predictions.csv`, `choices.csv`, `module_selection.csv`, `module_frequency.csv`, `warnings.csv`, `run.json`.
+
+### 5.9 `vaxscope demo` — synthetic benchmark
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--axis` | no | `study` | Holdout axis for the synthetic 6-study dataset. |
+| `--learners <list>` | no | `logit,lda` | Learner subset for the synthetic benchmark. |
+| `--k <int>` | no | `10` | Top features retained per fold. |
+| `--seed <int>` | no | `42` | Random seed. |
+
+Writes `synthetic.csv` and benchmark outputs; `demo` accepts no input CSV.
+
+### 5.10 `vaxscope evidence` — gene-set overlap enrichment
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--modules <csv>` | **yes** | — | CSV with `module,gene` memberships. |
+| `--evidence <csv>` | **yes** | — | CSV with `modality,contrast,gene,hit`; must include both hits (`hit=1`) and tested background (`hit=0`) for every `modality × contrast`. Hit-only lists are rejected. |
+
+Output: `enrichment.csv` with per-contrast hypergeometric tests and global BH FDR.
+
+### 5.11 `vaxscope omics` — optional multi-omics analyses and plots
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--analyses <list>` | **yes** | — | Comma-separated subset of `differential,enrichment,joint,profile,browser,hic`. |
+| `--plots <list>` | no | `none` | `none`, `all`, or comma-separated active panels: `volcano,dot,scatter,cluster,browser,profile,hic`; a panel requires its corresponding analysis. |
+| `--formats <list>` | no | `pdf` | Comma-separated output formats: `pdf,png,svg`. |
+| `--paired <csv>` | one of `--paired`/`--effects` for molecular analyses | `None` | `gene,layer,donor,before,after`; ≥3 independent donors with varying differences per gene/layer; two-sided one-sample t-test on paired differences. |
+| `--effects <csv>` | one of `--paired`/`--effects` for molecular analyses | `None` | `gene,layer,effect,p`; precomputed effects from an upstream model; mutually exclusive with `--paired`. |
+| `--sets <csv>` | **yes** for `enrichment`; optional for `joint` | `None` | `module,gene` sets for enrichment and optional joint highlighting/clustering. |
+| `--alpha <float>` | no | `0.05` | FDR/effect-significance threshold; must be strictly between 0 and 1. |
+| `--top <int>` | no | `20` | Maximum rows/genes shown/selected in dot/joint/cluster outputs; must be 2–100. |
+| `--track <LABEL=file.bw>` | required for `browser`/`profile` | `[]` | Repeatable label=local bigWig track (up to 8; label starts with a letter). |
+| `--sites <csv>` | required for `profile` | `None` | `gene,chrom,tss,strand` with zero-based TSS and `+`/`-` strand. |
+| `--flank <int>` | no | `2000` | Bases on each side of TSS for profile windows. |
+| `--bins <int>` | no | `80` | Number of profile bins; must be 2–5000. |
+| `--region <chr:start-end>` | required for `browser` | `None` | Zero-based, half-open genomic interval. |
+| `--assembly <name>` | **yes** when any of `browser`,`profile`,`hic` is requested | `None` | Shared genome build name for positional inputs. |
+| `--hic <path>` | required for `hic` | `None` | Local `.hic` contact matrix file. |
+| `--resolution <int>` | no | `5000` | Stored Hi-C resolution in bp. |
+| `--normalization <name>` | no | `NONE` | `NONE` for raw counts, or stored normalization such as `KR`. |
+
+Outputs vary by analysis: `effects.csv`, `enrichment.csv`, `correlations.csv`, `joint.csv`, `cluster.csv`, `browser.csv`, `profiles.csv`, `profile_mean.csv`, contact matrices and requested figure files, plus `run.json`. See [docs/Omics.md](docs/Omics.md) for input assumptions and statistical caveats.
 
 ---
 
@@ -265,40 +468,158 @@ For `prep`, the sample sheet requires `id,sample_id,visit` plus either `r1[,r2]`
 
 ---
 
-## 8. Python API
+## 8. Python API and parameter reference
 
-```python
-from vaxscope.modules import (
-    fit_single_sample_modules,   # Tier 2: fold-locked single-sample clusters (sclust__SC*)
-    fit_multi_sample_modules,    # Tier 3: fold-locked multi-sample clusters (mclust__MC*)
-    score_gene_sets,             # Score Tier 1/2/3 modules on rank or delta-rank matrices
-    load_gmt, annotate_modules,  # Automated GO/Reactome/BTM hypergeometric full-grid BH-FDR annotation
-)
-from vaxscope.engine import (
-    make_response_labels,        # High >=4x / Low <2x labels, excluding 2-4x
-    fit_predict_engines,         # Fold-level Core, Best (7-family), Consensus dispatch
-    fit_bundle, predict_bundle,  # Portable locked bundles and n=1 zero-refit projection
-    load_bundle, save_bundle,
-)
-```
+The CLI is a thin wrapper over these functions; use the Python API when you need to change module-discovery or labeling thresholds that are not exposed as CLI flags.
 
-Example: fit a locked bundle with raw-gene support and score a new subject:
+### 8.1 Module and gene-set functions (`vaxscope.modules`)
 
-```python
-import pandas as pd
-from vaxscope.engine import fit_bundle, save_bundle, load_bundle, predict_bundle
+#### `score_gene_sets(rank_mat, gene_sets, prefix="module__", min_genes=5, min_coverage=0.6)`
 
-train = pd.read_csv("train.csv")
-gene_sets = {"module__IFN": ["ISG15", "MX1", "OAS1", "IFIT1", "IFIT3"]}  # or load_gene_sets_file(...)
-bundle = fit_bundle(
-    train, task="classification", mode="all", k=10, seed=42,
-    locked_gene_sets=gene_sets, inner_groups=train["study"].astype(str).to_numpy(),
-)
-save_bundle(bundle, "bundle/vaxscope_model.pkl")
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `rank_mat` | required | Participant × gene within-sample rank or Δ-rank matrix. |
+| `gene_sets` | required | `{name: [genes]}` mapping (e.g. from `load_gmt`). |
+| `prefix` | `"module__"` | Output column prefix. |
+| `min_genes` | `5` | Minimum observed member genes required to score a set. |
+| `min_coverage` | `0.6` | Minimum observed/declared gene fraction required to score a set. |
 
-new_subject = pd.read_csv("one_subject_raw_genes.csv")  # raw gene columns included
-pred = predict_bundle(load_bundle("bundle/vaxscope_model.pkl"), new_subject)
-```
+Returns `(scored_df, qc_df)` where `qc_df` has `module,total,observed,coverage,eligible`.
+
+#### `fit_single_sample_modules(train_rank, train_base_rank=None, max_genes=1000, per_sample_k=8, n_modules=16, min_genes=5, seed=42, max_cluster_size=150, min_mean_rank=0.05)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `train_rank` | required | Training-fold participant × gene rank matrix (follow-up or single visit). |
+| `train_base_rank` | `None` | Optional baseline rank matrix; if given, each sample is clustered on `(rank_D0, Δrank)`. |
+| `max_genes` | `1000` | Maximum candidate genes retained per training fold. |
+| `per_sample_k` | `8` | KMeans clusters per sample; effective `k = max(2, min(per_sample_k, n_genes // 5))`. |
+| `n_modules` | `16` | Target number of locked shared modules. |
+| `min_genes` | `5` | Minimum module size; smaller clusters are dropped. |
+| `seed` | `42` | Random seed; sample `i` uses `seed + i`. |
+| `max_cluster_size` | `150` | Hard maximum genes per module; larger clusters are recursively split. |
+| `min_mean_rank` | `0.05` | Minimum mean rank to keep a candidate gene. |
+
+Candidate-gene helper defaults: `max_genes=1200` (internal default; `fit_*` passes `1000`), `min_std=1e-8`, `min_mean_rank=0.05`. Requires enough candidates (`>= max(15, min_genes*2)`) and at least `max(2, min_genes)` genes for clustering.
+
+#### `fit_multi_sample_modules(train_rank, max_genes=1000, n_modules=16, min_genes=5, max_cluster_size=150, min_mean_rank=0.05)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `train_rank` | required | Training-fold participant × gene rank matrix. |
+| `max_genes` | `1000` | Candidate gene cap. |
+| `n_modules` | `16` | Target module count. |
+| `min_genes` | `5` | Minimum module size. |
+| `max_cluster_size` | `150` | Hard cap per module. |
+| `min_mean_rank` | `0.05` | Low-rank gene filter. |
+
+Uses complete-linkage hierarchical clustering on Pearson correlation distance (`1 − r`); requires ≥4 training samples and ≥`max(15, min_genes*2)` candidate genes.
+
+#### `single_sample_cluster_assignments(sample_profiles, n_clusters=8, seed=42)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `sample_profiles` | required | Array `(n_genes, d)`; `d=1` single visit, `d=2` paired `(rank_D0, Δrank)`. |
+| `n_clusters` | `8` | Requested clusters; clipped to `max(2, min(n_clusters, n_genes // 5))`. |
+| `seed` | `42` | KMeans random seed. |
+
+#### `annotate_modules(modules, reference_sets, universe, min_overlap=2, top_n=3)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `modules` | required | `{module_name: genes}`. |
+| `reference_sets` | required | `{term: genes}` (GO/Reactome/BTM); terms with <3 genes in the universe are skipped. |
+| `universe` | required | Complete measured gene background. |
+| `min_overlap` | `2` | Minimum overlap reported **after** global BH correction across the full module × term grid. |
+| `top_n` | `3` | Maximum reported terms per module. |
+
+#### `load_gmt(path)`
+
+Parses a standard GMT file into `{set_name: set(genes)}`.
+
+### 8.2 Engine and bundle functions (`vaxscope.engine`)
+
+#### `make_response_labels(pre_titre, post_titre, high_fold=4.0, low_fold=2.0, already_log2=False, floor=None, min_per_class=5)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `pre_titre`, `post_titre` | required | Paired titres; numeric Series. |
+| `high_fold` | `4.0` | High responder threshold (`≥ high_fold` fold-change). |
+| `low_fold` | `2.0` | Low responder threshold (`< low_fold` fold-change). |
+| `already_log2` | `False` | If True, inputs are log₂ titres and fold-change is computed as difference; otherwise ratio. |
+| `floor` | `None` | Optional lower clipping value for pre/post titres before log-ratio calculation. |
+| `min_per_class` | `5` | Minimum high and low counts required for `evaluable=True`. |
+
+Returns `(labels, summary)`; labels are `1.0` High, `0.0` Low, `NaN` excluded; summary includes `n_valid`, `n_high`, `n_low`, `n_excluded_mid`, `evaluable`, `reason`.
+
+#### `learner_pool(task, seed=42)`
+
+Returns the 7-family learner bank: classification `logit, lda, nb, rf, extra, boost, mlp`; regression `ridge, enet, svr, rf, extra, boost, mlp`.
+
+#### `compute_metrics(y_true, y_pred, task)` / `expected_calibration_error(y_true, y_prob, n_bins=5)`
+
+Computes task metrics / binned expected calibration error (classification probabilities only).
+
+#### `fit_predict_engines(xtr, ytr, xte, task="classification", k=10, seed=42, learners=None, vote_threshold=4, anchor_tr=None, anchor_te=None, inner_groups=None)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `xtr`, `ytr`, `xte` | required | Training features/target and held-out features. |
+| `task` | `"classification"` | `classification` or `regression`. |
+| `k` | `10` | Top-$k$ features via `SelectKBest`. |
+| `seed` | `42` | Random seed. |
+| `learners` | `None` | `None` = all 7 families, or a list subset. |
+| `vote_threshold` | `4` | Number of ≥0.5 member probabilities needed for consensus High vote. |
+| `anchor_tr`, `anchor_te` | `None` | Baseline arrays; when both supplied for regression, fits `y − anchor` and adds anchor back. |
+| `inner_groups` | `None` | Optional group labels for grouped inner CV during `best` selection. |
+
+Returns `(preds_dict, kept_feature_indices, best_name, mean_inner_loss)`.
+
+#### `fit_bundle(frame, task="classification", k=10, seed=42, mode="core", anchor_col=None, use_clinical=False, feature_prefixes=("module__","sclust__","mclust__","gene__"), locked_gene_sets=None, inner_groups=None, locked_gene_set_min_genes=5, locked_gene_set_min_coverage=0.6)`
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `frame` | required | Modeling table; requires `target` and eligible feature columns. |
+| `task` | `"classification"` | `classification` or `regression`. |
+| `k` | `10` | Top-$k$ features kept in the bundle. |
+| `seed` | `42` | Random seed. |
+| `mode` | `"core"` (**API default**; CLI default `all`) | `core`, `best`, `consensus`, or `all`. |
+| `anchor_col` | `None` | Regression baseline column for residual anchoring. |
+| `use_clinical` | `False` | Include `clinical__*` columns. |
+| `feature_prefixes` | `("module__","sclust__","mclust__","gene__")` | Prefixes recognized as RNA features. |
+| `locked_gene_sets` | `None` | `{feature: [genes]}` mapping for raw-gene scoring. |
+| `inner_groups` | `None` | Group labels for grouped inner CV. |
+| `locked_gene_set_min_genes` | `5` | Minimum matched genes for raw-gene locked-set scoring. |
+| `locked_gene_set_min_coverage` | `0.6` | Minimum matched fraction for raw-gene locked-set scoring. |
+
+Returns a bundle dict; use `save_bundle(bundle, "vaxscope_model.pkl")` to write `.pkl` + `.json`.
+
+#### `predict_bundle(bundle, frame)`
+
+No tunable threshold parameters: uses the locked transform/selector/models, fixed probability threshold `0.5`, and stored locked-gene-set thresholds. Accepts pre-scored features or raw gene columns (when locked gene sets exist). Returns a DataFrame with per-subject predictions (and per-family columns if present).
+
+#### `save_bundle(bundle, path)`, `load_bundle(path)`, `load_gene_sets_file(path)`
+
+`save_bundle` writes pickle + JSON manifest; `load_gene_sets_file` reads `.json` (`{feature: [genes]}`) or `.csv` (`feature,genes`, genes `;`-separated).
+
+### 8.3 Prep helpers (`vaxscope.prep`)
+
+- `load_tx2gene(path)`: CSV/TSV mapping; recognizes `transcript/transcript_id/tx/tx_id/name` and `gene/gene_id/gene_name/symbol`, otherwise uses first two columns.
+- `parse_salmon_quant(quant_dir, sample_ids=None, tx2gene=None, abundance="NumReads")`: reads `quant/<sample>/quant.sf`; `abundance` can be `NumReads` or `TPM`; optional `tx2gene` aggregation.
+- `parse_featurecounts(path, sample_ids=None)`: parses `featureCounts.txt` (skips comment/annotation columns, keeps requested samples).
+- `counts_to_table(counts, sheet, modules_df=None, baseline_visit="D0", followup_visit="D7", min_coverage=0.6, min_cpm=1.0, min_samples=1)`: returns `(modeling_table, coverage_qc)` after filtering, CPM normalization, rank/Δ-rank encoding and optional module scoring.
+- `build_fastq_commands(sheet, out, quantifier, index, gtf, threads)`: builds the `fastp`/`salmon`/`STAR`/`featureCounts` shell-command list for a sample sheet; `quantifier` is `salmon` or `star`; `index`/`gtf` may be `None` (placeholders written in dry-run mode).
+
+### 8.4 Biology helpers (`vaxscope.biology`)
+
+- `score(before, after, modules, min_coverage=0.6)`: module scoring with within-sample ranks (or paired rank difference if `before` given); coverage threshold only.
+- `enrich(modules, evidence)`: hypergeometric enrichment requiring `modality,contrast,gene,hit` including background (`hit=0` rows); global BH correction.
+
+### 8.5 Benchmark helpers
+
+- `core.run(d, out, axis="study", task="classification", learners="all", k=10, seed=42)`: nested clinical/RNA benchmark used by `vaxscope benchmark`/`demo`; `d` requires `clinical__*` plus at least one RNA family; `learners="all"` or comma-separated names; writes `benchmark.csv`, `by_group.csv`, `predictions.csv`, `choices.csv`, `module_selection.csv`, `module_frequency.csv`, `warnings.csv`, `run.json`.
+- `fast.evaluate(d, out, axis="study", task="classification", k=10, seed=42, trees=True, anchor=None)`: dual-view `clinical`/`joint`/`blend` benchmark used by `vaxscope fast`; `trees=False` corresponds to `--linear-only`; `anchor` is a baseline column for regression only.
+- `rna.evaluate(frame, axis="study", folds=5, repeats=1, k=10, seed=42)`: continuous RNA-only evaluation; `folds` (2–20) and `repeats` (1–20) only apply to `axis="within"`; returns `(predictions, metrics, selected_features)` DataFrames.
 
 ---
 
