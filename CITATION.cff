@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 message: "If you use VaxScope in your research, please cite it as below."
-title: "VaxScope: a research framework for cross-cohort vaccine antibody prediction, durability modeling and multi-omics interpretation"
+title: "VaxScope: a unified framework for RNA-only cross-cohort vaccine antibody prediction, durability modeling, single-subject inference and multi-omics interpretation"
 type: software
-version: "0.4.0"
-date-released: "2026-12-23"
+version: "0.5.0"
+date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/yuleiliu2000-gif/VaxScope"
 authors:
@@ -15,5 +15,6 @@ keywords:
   - vaccine response prediction
   - blood transcription modules
   - cross-cohort generalization
+  - single-subject inference
   - multi-omics validation
   - antibody durability

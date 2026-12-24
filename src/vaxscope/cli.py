@@ -75,10 +75,12 @@ def main():
                 p.add_argument("--min-coverage", type=float, default=0.6)
             else:
                 p.add_argument("--evidence", required=True)
-    from . import omics, rna
+    from . import engine, omics, prep, rna
 
     omics.register(subs)
     rna.register(subs)
+    prep.register(subs)
+    engine.register(subs)
     a = parser.parse_args()
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         parser.error("Choose a new or empty output directory")
@@ -95,6 +97,12 @@ def main():
             return
         if a.cmd == "omics":
             omics.run(a)
+            return
+        if a.cmd == "prep":
+            print(prep.run(a))
+            return
+        if a.cmd in ("fit", "predict"):
+            engine.run_cli(a, read)
             return
         if a.cmd in ("demo", "benchmark", "fast"):
             d = example() if a.cmd == "demo" else read(a.csv)
