@@ -1,5 +1,7 @@
 # VaxScope v0.5.0 — Technical Methods & Architecture
 
+[English README](../README.md) · [中文使用指南](README_zh.md)
+
 VaxScope is a leakage-guarded Python framework for cross-cohort vaccine antibody prediction, long-term durability modeling, zero-refit single-subject (`n = 1`) projection, and independent multi-omics interpretation.
 
 ---
@@ -53,7 +55,7 @@ An equal-weight 50/50 ensemble combining:
 - **Regularized Linear Learner**: `LogisticRegression(C=0.5, max_iter=2000)` for classification or `Ridge(alpha=50.0)` for regression.
 - **Randomized Tree Ensemble**: 32 `ExtraTrees` estimators (`min_samples_leaf=5`, `n_jobs=1`).
 
-On 9-study influenza LOSO benchmarks, `VaxScope Core` executes in **0.26 s** (RNA-only classification, mean Brier **0.2399**, unique Pareto optimum dominating 10/10 external tools; paired fold-level ΔBrier vs AutoML-7 +0.0010, 95% CI [−0.0051, +0.0074], Wilcoxon P = 0.92; mean AUROC 0.5825, rank 8/12 ML methods) and **0.45 s** (anchored regression, mean MAE **1.4615**, dominating 9/10 external tools). Comparator runtimes include nested inner-LOSO hyperparameter selection with preprocessing and `SelectKBest` refit inside every inner split (~57 fits/fold vs 2 for Core).
+On 9-study influenza LOSO benchmarks, `VaxScope Core` executes in **0.26 s** (RNA-only classification, mean Brier **0.2399**, unique Pareto optimum in the Brier–runtime comparison dominating 10/10 external tools on those two criteria; paired fold-level ΔBrier vs AutoML-7 +0.0010, 95% CI [−0.0051, +0.0074], Wilcoxon P = 0.92; mean AUROC 0.5825, rank 8/12 ML methods) and **0.45 s** (anchored regression, mean MAE **1.4615**, Pareto-optimal in MAE–runtime and dominating 9/10 external tools on those two criteria). Comparator runtimes include nested inner-LOSO hyperparameter selection with preprocessing and `SelectKBest` refit inside every inner split (~57 fits/fold vs 2 for Core).
 
 ### 5.2 Track 2 — 7-Family Best & Consensus Engines (`--mode best|consensus|all`)
 A curated 7-family learner bank covers complementary inductive biases:

@@ -1,6 +1,8 @@
 # Optional molecular analyses
 
-See the [worked examples](../README.md#optional-multi-omics-analyses-and-plots). All tabular inputs are CSV with headers. Use a new output directory for each run. The program reads processed data locally. It does not perform alignment, peak calling, liftover or cross-study batch correction.
+[English README](../README.md) · [中文使用指南](README_zh.md)
+
+See the [worked examples](../README.md#10-optional-multi-omics-analyses-and-plots). All tabular inputs are CSV with headers. Use a new output directory for each run. The program reads processed data locally. It does not perform alignment, peak calling, liftover or cross-study batch correction.
 
 ## Contrasts and gene sets
 
